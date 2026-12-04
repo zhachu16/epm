@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 from typing import Any, Literal
+from urllib.parse import urlencode
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -152,18 +153,21 @@ def build_mcp(projects: Projects, token: str = "") -> MCPServer:
     @tool
     def show(project_id: str, name: str) -> dict[str, Any]:
         """An object's definition and, for a metric, its value, axis, unit, status,
-        dependencies (depends_on) and dependants (used_by). name="settings" shows the model's
-        settings: name, currency, default_axis, strict_units and key_outputs."""
+        dependencies (depends_on), dependants (used_by) and relation: whether it is an input,
+        plain arithmetic on other metrics, or complex (a function, a comparison or a loop).
+        name="settings" shows the model's settings: name, currency, default_axis, strict_units
+        and key_outputs."""
         return projects.show(project_id, name)
 
     @tool
     def trace(
         project_id: str,
         name: str,
-        direction: Literal["upstream", "downstream"] = "upstream",
+        direction: Literal["upstream", "downstream", "both"] = "upstream",
         depth: int | None = None,
     ) -> dict[str, Any]:
-        """Walk dependencies: upstream (what the metric reads) or downstream (what reads it)."""
+        """Walk dependencies: upstream (what the metric reads), downstream (what reads it), or
+        both (every chain of calculation through it)."""
         return projects.trace(project_id, name, direction, depth)
 
     @tool
@@ -254,12 +258,20 @@ def build_mcp(projects: Projects, token: str = "") -> MCPServer:
         ]
 
     @tool
-    def export_project(project_id: str, ctx: Context, version: int | None = None) -> dict[str, Any]:
-        """A download URL for the project as a .epm archive (current version by default)."""
+    def export_project(
+        project_id: str,
+        ctx: Context,
+        version: int | None = None,
+        format: Literal["epm", "xlsx"] = "epm",
+    ) -> dict[str, Any]:
+        """A download URL for the project (current version by default). format='epm' is the
+        whole project as a .epm archive; format='xlsx' is its tables as an Excel workbook,
+        where cells of plain arithmetic are formulas on the underlying numbers."""
         projects.get(project_id)
-        base = _base_url(ctx, token)
-        query = f"?version={version}" if version is not None else ""
-        return {"download_url": f"{base}/api/projects/{project_id}/export{query}"}
+        query = {"version": version, "format": None if format == "epm" else format}
+        text = urlencode({k: v for k, v in query.items() if v is not None})
+        url = f"{_base_url(ctx, token)}/api/projects/{project_id}/export"
+        return {"download_url": f"{url}?{text}" if text else url}
 
     # -- versions --------------------------------------------------------------------------
 

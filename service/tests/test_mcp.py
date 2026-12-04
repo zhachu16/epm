@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 
+import httpx
 import uvicorn
 from mcp import Client
 
@@ -143,11 +144,20 @@ def test_mcp_over_http_shares_projects_with_the_api():
                     "apply_batch", {"project_id": pid, "ops": [TAX], "mode": "commit"}
                 )
                 exported = await client.call_tool("export_project", {"project_id": pid})
-                return pid, payload(exported)
+                workbook = await client.call_tool(
+                    "export_project", {"project_id": pid, "version": 1, "format": "xlsx"}
+                )
+                return pid, payload(exported), payload(workbook)
 
-        pid, exported = asyncio.run(go())
+        pid, exported, workbook = asyncio.run(go())
         assert meta.get_project(pid).current_version == 2  # the API's store saw the commit
-        assert exported["download_url"] == f"http://127.0.0.1:{port}/api/projects/{pid}/export"
+        url = f"http://127.0.0.1:{port}/api/projects/{pid}/export"
+        assert exported["download_url"] == url
+        assert workbook["download_url"] == f"{url}?version=1&format=xlsx"
+        with httpx.Client() as http:
+            book = http.get(workbook["download_url"])
+        assert book.status_code == 200 and book.content[:2] == b"PK"
+        assert "over-http-v1.xlsx" in book.headers["content-disposition"]
     finally:
         server.should_exit = True
         thread.join(10)

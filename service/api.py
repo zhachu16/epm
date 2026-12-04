@@ -7,10 +7,10 @@ read-only example, 409 for a version conflict, 400 otherwise), as ``fm serve`` d
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -20,7 +20,7 @@ from epm.errors import EpmError
 from epm.sources import SourceError
 
 from .actor import get_actor
-from .projects import EPM_TYPE, Projects
+from .projects import Projects
 
 MAX_UPLOAD_BYTES = 50 * 1024**2
 
@@ -190,9 +190,14 @@ def router(projects: Projects) -> APIRouter:
         return projects.restore_project(project_id)
 
     @api.get("/projects/{project_id}/export")
-    def export_project(project_id: str, version: int | None = None) -> Response:
-        filename, data = projects.export_epm(project_id, version)
-        return _download(data, filename, EPM_TYPE)
+    def export_project(
+        project_id: str,
+        version: int | None = None,
+        format: str = "epm",
+        table: Annotated[list[str] | None, Query()] = None,
+    ) -> Response:
+        filename, data, media_type = projects.export(project_id, version, format, table)
+        return _download(data, filename, media_type)
 
     # -- reading the model -----------------------------------------------------------------
 
@@ -351,9 +356,14 @@ def router(projects: Projects) -> APIRouter:
         return projects.list_versions(project_id)
 
     @api.get("/projects/{project_id}/versions/{number}/export")
-    def export_version(project_id: str, number: int) -> Response:
-        filename, data = projects.export_epm(project_id, number)
-        return _download(data, filename, EPM_TYPE)
+    def export_version(
+        project_id: str,
+        number: int,
+        format: str = "epm",
+        table: Annotated[list[str] | None, Query()] = None,
+    ) -> Response:
+        filename, data, media_type = projects.export(project_id, number, format, table)
+        return _download(data, filename, media_type)
 
     @api.post("/projects/{project_id}/versions/{number}/restore")
     def restore_version(

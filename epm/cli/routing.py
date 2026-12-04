@@ -15,7 +15,8 @@ from pathlib import Path
 
 from ..errors import EpmError
 
-LOCAL_COMMANDS = {"serve", "init", "pack", "unpack"}
+# These read or write files where the command is typed, not where the server runs.
+LOCAL_COMMANDS = {"serve", "init", "pack", "unpack", "export"}
 
 
 def split_global(argv: list[str]) -> tuple[str | None, list[str]]:
