@@ -212,6 +212,58 @@ def test_events_and_terminal(client, session):
         bad.receive_json()
 
 
+def test_a_cancelled_events_socket_raises_the_cancellation_it_was_given(session):
+    """Whoever cancels the handler (a server shutting down, the test client closing a socket)
+    recognises its own CancelledError, also while the handler winds up after a disconnect."""
+    import asyncio
+
+    app = create_app(session, allowed_hosts={"testserver"})
+    scope = {
+        "type": "websocket",
+        "path": "/api/events",
+        "raw_path": b"/api/events",
+        "root_path": "",
+        "scheme": "ws",
+        "query_string": f"token={session.token}".encode(),
+        "headers": [(b"host", b"testserver")],
+        "subprotocols": [],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+    }
+
+    async def cancelled_after(steps: int) -> tuple | None:
+        inbox: asyncio.Queue = asyncio.Queue()
+        sent: list[dict] = []
+
+        async def send(message: dict) -> None:
+            sent.append(message)
+
+        handler = asyncio.create_task(app(scope, inbox.get, send))
+        await inbox.put({"type": "websocket.connect"})
+        for _ in range(1000):  # until it has accepted the socket and said hello
+            if len(sent) >= 2:
+                break
+            await asyncio.sleep(0)
+        assert [m["type"] for m in sent] == ["websocket.accept", "websocket.send"]
+        await inbox.put({"type": "websocket.disconnect", "code": 1000})
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        if not handler.cancel("mine"):
+            return None  # it had finished
+        try:
+            await handler
+        except asyncio.CancelledError as e:
+            return e.args
+        return None
+
+    async def at_every_step() -> list[tuple | None]:
+        return [await cancelled_after(steps) for steps in range(12)]
+
+    outcomes = asyncio.run(at_every_step())
+    assert ("mine",) in outcomes and None in outcomes  # cancelled early, and too late
+    assert set(outcomes) == {("mine",), None}, outcomes
+
+
 def test_outside_edits_are_reloaded(session, model):
     other = Workspace.open(model)
     other.apply([{"op": "update", "kind": "metric", "name": "tax_rate", "set": {"value": 0.22}}])

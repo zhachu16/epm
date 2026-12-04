@@ -307,6 +307,11 @@ def create_app(
 
     # -- websockets ----------------------------------------------------------------------
 
+    def _retrieve(task: asyncio.Task) -> None:
+        """Take a finished task's exception, so a send to a closed socket is not logged."""
+        if not task.cancelled():
+            task.exception()
+
     async def accept(ws: WebSocket) -> bool:
         if _host(ws.headers.get("host", "")) not in hosts or not authorized(
             ws.query_params.get("token")
@@ -334,13 +339,18 @@ def create_app(
                 pass
 
         tasks = [asyncio.create_task(forward()), asyncio.create_task(until_closed())]
+        for task in tasks:
+            task.add_done_callback(_retrieve)
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            session.events.unsubscribe(queue)
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            session.events.unsubscribe(queue)
+            # wait, not gather: if this handler is cancelled while its tasks wind up, gather
+            # raises one of their CancelledErrors in place of the one that cancelled the
+            # handler, and whoever cancelled it does not recognise that as its own
+            await asyncio.wait(tasks)
 
     @app.websocket("/api/terminal")
     async def terminal(ws: WebSocket) -> None:
