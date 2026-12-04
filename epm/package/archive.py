@@ -8,8 +8,11 @@
     cache/          optional calculated values, keyed by fingerprint (regenerable)
 
 The model file may have another name: without a ``model.json``, the one ``*.json`` file at
-the top level that holds a valid model is used, and is written back under its own name. A
-model can also be read from a single JSON file, which holds no inputs or functions.
+the top level that holds a valid model is used, and is written back under its own name.
+
+A model's JSON file can also be opened by itself. When it is its folder's model (as above),
+it stands for the folder, so the ``inputs/`` and ``functions.py`` beside it come with it
+(:func:`package_root`). Any other model JSON is read on its own, with no inputs or functions.
 """
 
 from __future__ import annotations
@@ -95,12 +98,61 @@ def _route(pkg_files: dict[str, bytes]) -> Package:
     return pkg
 
 
-def read_package(path: str | Path) -> Package:
-    """Read a ``.epm`` archive, a directory with the same layout, or a single model file."""
+def _model_candidates(folder: Path) -> list[Path]:
+    """The files that may hold a folder's model: model.json, else its top-level JSON files."""
+    if (folder / MODEL_FILE).is_file():
+        return [folder / MODEL_FILE]
+    found = [p for p in folder.iterdir() if p.suffix.lower() == ".json" and p.is_file()]
+    return sorted(p for p in found if not p.is_symlink())
+
+
+def folder_models(folder: str | Path) -> list[str]:
+    """The names of the files in ``folder`` that would be read as its model.
+
+    One name is the folder's model. None means it has no model; several, that it has no
+    clear one (no model.json, and more than one model JSON).
+    """
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    if (folder / MODEL_FILE).is_file():
+        return [MODEL_FILE]
+    names = []
+    for candidate in _model_candidates(folder):
+        try:
+            _parse_model(candidate.read_bytes())
+        except (OSError, ValueError):
+            continue
+        names.append(candidate.name)
+    return names
+
+
+def package_root(path: str | Path) -> Path:
+    """Where the model at ``path`` lives as a package, which is where it is saved and served.
+
+    A model's JSON file that is its folder's model stands for the folder: the ``inputs/``
+    and ``functions.py`` beside it are part of the model. Any other path is its own root.
+    """
     path = Path(path)
+    if path.suffix.lower() != ".json" or not path.is_file():
+        return path
+    if path.name == MODEL_FILE or folder_models(path.parent) == [path.name]:
+        return path.parent
+    return path
+
+
+def read_package(path: str | Path) -> Package:
+    """Read a ``.epm`` archive, a directory with the same layout, or a model's JSON file."""
+    path = package_root(path)
     if path.is_dir():
+        # Only the package's own files: a model may sit in a folder full of other things
+        # (Downloads, or next to epm.exe), which are neither read nor kept.
+        candidates = [*_model_candidates(path), path / "functions.py"]
+        for sub in ("inputs", "cache"):
+            if (path / sub).is_dir():
+                candidates += sorted((path / sub).rglob("*"))
         files = {}
-        for f in sorted(path.rglob("*")):
+        for f in candidates:
             rel = f.relative_to(path).as_posix()
             if f.is_file() and not f.is_symlink() and not set(f.parts) & _SKIP_NAMES:
                 files[rel] = f.read_bytes()

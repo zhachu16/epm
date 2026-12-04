@@ -39,6 +39,7 @@ from .package import (
     EXTENSION,
     MODEL_FILE,
     Package,
+    package_root,
     read_package,
     write_model_file,
     write_package,
@@ -146,7 +147,11 @@ class Workspace:
 
     @classmethod
     def open(cls, path: str | Path) -> Workspace:
-        """Open a ``.epm`` archive, an unpacked model directory, or a single model file."""
+        """Open a ``.epm`` archive, an unpacked model directory, or a model's JSON file.
+
+        A JSON file that is its folder's model opens the folder (see ``package_root``).
+        """
+        path = package_root(path)
         pkg = read_package(path)
         ws = cls(pkg.model, pkg.inputs, pkg.functions, path)
         ws.model_file = pkg.model_file

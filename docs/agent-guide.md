@@ -24,8 +24,9 @@ as `apply_batch` and `show`, with a `project_id`; see the [user guide](user-guid
 A model lives in a `.epm` archive (a ZIP) or an unpacked directory with `model.json`,
 `inputs/`, an optional `functions.py`, and a `cache/` of calculated values. The model file
 may have another name (`deal_v2.json`) as long as it is the only valid model at the top
-level, and `-m` also takes a model's JSON file on its own while it needs no input files or
-functions; `fm pack deal_v2.json deal.epm` turns one into an archive.
+level, and `-m` takes that file for its directory. A model JSON beside another model is
+read on its own while it needs no input files or functions; `fm pack deal_v3.json
+deal.epm` turns one into an archive.
 
 ## Ground rules
 

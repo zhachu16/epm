@@ -18,6 +18,7 @@ agents over MCP. Both use the same engine.
 | [`service/`](service) | The hosted service: projects in SQLite and R2, an HTTP API and an MCP endpoint. |
 | [`frontend-web/`](frontend-web) | The hosted web app. |
 | [`examples/lbo/`](examples/lbo) | A complete sample LBO, checked against an independent calculation. |
+| [`packaging/windows/`](packaging/windows) | `epm.exe`: the local app as one Windows program. |
 | [`skills/`](skills) | Agent Skills for building and editing models through the hosted MCP connector. |
 | [`docs/`](docs) | The [agent guide](docs/agent-guide.md), the [user guide](docs/user-guide.md) for the hosted version, [deployment](docs/deployment.md) and the [design](docs/PLAN.md). |
 
@@ -114,6 +115,16 @@ and a metric's page links to what it is calculated from and to what uses it. In 
 second click opens it, and a click on the canvas clears the highlight. **Export**
 downloads the model as an `.epm` archive or its tables as an Excel workbook, and
 **Upload…** adds a data file, a functions script or a model's JSON file to the open model.
+
+## Windows: one file
+
+[`packaging/windows`](packaging/windows) builds `epm.exe`, the local app as a single Windows
+program that needs no Python, Node or network. Put it next to a model's JSON file (or a
+`.epm` file) and double-click it, or drop a model onto it, and the model opens in the
+browser; `epm.exe fm ...` runs any `fm` command. Download it from the
+[releases](https://github.com/zhachu16/epm/releases): CI builds it on Windows from pinned,
+hash-checked dependencies and checks that it calculates exactly what the source does. Its
+[README](packaging/windows/README.md) covers sharing models and rebuilding it.
 
 ## Building a model
 
@@ -276,10 +287,11 @@ directory; `fm pack` and `fm unpack` convert between the two.
 
 The model file can have another name. Where there is no `model.json`, the one `.json` file
 at the top of the archive or directory that holds a valid model is used, and changes are
-saved back under that name. A model's JSON file also works on its own:
-`fm -m deal_v2.json validate` reads it, `fm pack deal_v2.json deal.epm` makes an archive of
-it, and `fm -m deal_v2.json serve` imports it into `deal_v2.epm` beside it, where input
-files and functions can be added.
+saved back under that name. Naming that file names its directory: `fm -m deal/deal_v2.json`
+reads `deal/inputs/` and `deal/functions.py` with it. Any other model JSON, such as one
+beside a `model.json`, works on its own: `fm -m deal_v3.json validate` reads it,
+`fm pack deal_v3.json deal.epm` makes an archive of it, and `fm -m deal_v3.json serve`
+imports it into `deal_v3.epm` beside it, where input files and functions can be added.
 
 ## Hosted version
 

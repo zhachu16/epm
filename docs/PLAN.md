@@ -786,9 +786,12 @@ points it at the service; `vercel.json` rewrites routes to `index.html`.
   step each way. The breakdown is built in the browser from the snapshot.
 - **Model files.** A package's model file need not be called `model.json`: without one,
   the single top-level `.json` file that holds a valid model is used, and saved back under
-  its name. A model's JSON file also works on its own: `fm` reads it, and saves it while
-  it has no input files or functions; the service imports it as a project; and `fm serve`
-  imports it into an archive beside it, where the app can add files.
+  its name. Wherever a path is taken (`fm -m`, `fm serve`, `epm.exe`), a directory's model
+  file stands for its directory, so every way of naming one model reaches the same session
+  and the same `inputs/`. Any other model JSON (beside a `model.json`, or one of several)
+  works on its own: `fm` reads it, and saves it while it has no input files or functions;
+  the service imports it as a project; and `fm serve` imports it into an archive beside it,
+  where the app can add files.
 - **Uploads into an open model.** The apps add a data file under `inputs/` (a `file` op), a
   `.py` file as `functions.py`, or a `.json` file as the definitions (`PUT /model`), each
   one batch in the history. A file without `settings.name` keeps the open model's name.

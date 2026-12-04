@@ -6,8 +6,19 @@ import numpy as np
 import pytest
 
 from epm import EpmError, Workspace, load_model
+from epm.cli.app import find_model
 from epm.engine.cache import ValueCache
-from epm.package import Package, pack, package_bytes, read_package, read_package_bytes, unpack
+from epm.package import (
+    Package,
+    folder_models,
+    pack,
+    package_bytes,
+    package_files,
+    package_root,
+    read_package,
+    read_package_bytes,
+    unpack,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "three_statement.json"
 
@@ -253,29 +264,72 @@ def test_packages_without_one_clear_model_file(tmp_path):
         read_package(tmp_path / "text.epm")
 
 
-def test_a_single_model_file(ws, tmp_path):
-    path = tmp_path / "any_file_name.json"
+def test_a_model_json_alone_in_its_folder_brings_the_folder(ws, tmp_path):
+    """Like model.json: the inputs/ and functions.py beside it are part of the model."""
+    folder = tmp_path / "deal"
+    folder.mkdir()
+    path = folder / "any_file_name.json"
     path.write_bytes(b"\xef\xbb\xbf" + FIXTURE.read_bytes())  # as saved by some editors
+    (folder / "notes.json").write_text('{"about": "not a model"}')
+    assert folder_models(folder) == ["any_file_name.json"]
+    assert package_root(path) == folder and find_model(path) == folder
     opened = Workspace.open(path)
+    assert opened.path == folder and opened.model_file == "any_file_name.json"
     assert opened.model == ws.model and opened.inputs == {} and opened.functions is None
     assert opened.run().checks["balance_sheet_balances"].passed
     assert read_package_bytes(path.read_bytes()).model == ws.model
 
-    # the model alone is saved in place
+    # saved in place, with what is added to it beside it
     opened.apply([TAX])
-    assert opened.save() == path
-    assert [p.name for p in tmp_path.iterdir()] == ["any_file_name.json"]
+    opened.set_input("inputs/a.csv", b"x")
+    assert opened.save(include_cache=False) == folder
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "any_file_name.json",
+        "inputs",
+        "notes.json",
+    ]
     assert load_model(path).metrics["tax_rate"].value == 0.31
     assert json.loads(path.read_text())["settings"]["name"] == "Toy three-statement model"
+    assert Workspace.open(path).inputs == {"inputs/a.csv": b"x"}
+    pack(path, tmp_path / "packed.epm")
+    assert zipfile.ZipFile(tmp_path / "packed.epm").namelist() == [
+        "any_file_name.json",
+        "inputs/a.csv",
+    ]
+
+
+def test_a_model_json_beside_another_model_is_read_on_its_own(ws, tmp_path):
+    (tmp_path / "model.json").write_text(FIXTURE.read_text())
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs" / "a.csv").write_text("x")
+    path = tmp_path / "any_file_name.json"
+    path.write_text(FIXTURE.read_text())
+    assert package_root(path) == path and find_model(path) == path
+    opened = Workspace.open(path)
+    assert opened.path == path and opened.model == ws.model and opened.inputs == {}
+
+    # the model alone is saved in place; model.json and its inputs are left alone
+    opened.apply([TAX])
+    assert opened.save() == path
+    assert load_model(path).metrics["tax_rate"].value == 0.31
+    assert load_model(tmp_path / "model.json").metrics["tax_rate"].value == 0.25
 
     # anything more needs a package
-    opened.set_input("inputs/a.csv", b"x")
+    opened.set_input("inputs/b.csv", b"y")
     with pytest.raises(EpmError, match="single model file .* fm pack any_file_name.json") as e:
         opened.save()
     assert e.value.code == "invalid_path"
     pack(path, tmp_path / "packed.epm")
     packed = read_package(tmp_path / "packed.epm")
-    assert packed.model_file == "model.json" and packed.model == opened.model
+    assert packed.model_file == "model.json" and packed.inputs == {}
+
+    # without model.json, two models in one folder: neither is the folder's
+    (tmp_path / "model.json").unlink()
+    (tmp_path / "second.json").write_text(FIXTURE.read_text())
+    assert folder_models(tmp_path) == ["any_file_name.json", "second.json"]
+    assert package_root(tmp_path / "second.json") == tmp_path / "second.json"
+    with pytest.raises(EpmError, match=r"several model files \(any_file_name.json, second.json"):
+        read_package(tmp_path)
 
     (tmp_path / "wrong.json").write_text('{"metrics": {"x": {}}}')
     with pytest.raises(EpmError, match="is not a valid model") as e:
@@ -283,3 +337,35 @@ def test_a_single_model_file(ws, tmp_path):
     assert e.value.code == "invalid_model"
     with pytest.raises(EpmError, match="not a ZIP archive or a JSON model"):
         read_package_bytes(b"[1, 2, 3]")
+
+
+def test_model_folder_reads_only_its_own_files(ws, tmp_path):
+    # a model.json may sit in Downloads, or next to epm.exe: nothing else there is read
+    ws.set_input("inputs/x.csv", b"1")
+    ws.save(tmp_path / "m.epm", include_cache=False)
+    unpack(tmp_path / "m.epm", tmp_path / "dir")
+    (tmp_path / "dir" / "epm.exe").write_bytes(b"MZ" * 1000)
+    (tmp_path / "dir" / "other").mkdir()
+    (tmp_path / "dir" / "other" / "notes.txt").write_text("x")
+    pkg = read_package(tmp_path / "dir")
+    assert set(package_files(pkg)) == {"model.json", "inputs/x.csv"}
+    Workspace.open(tmp_path / "dir").save()
+    assert (tmp_path / "dir" / "epm.exe").is_file() and (tmp_path / "dir" / "other").is_dir()
+
+
+def test_cache_without_pyarrow(ws, tmp_path, monkeypatch):
+    """The slimmed Windows program has no pyarrow: series are recalculated, not saved."""
+    import epm.engine.cache as cache
+
+    ws.run()
+    saved = ws.save(tmp_path / "full.epm")  # with pyarrow: series in parquet files
+    monkeypatch.setattr(cache, "parquet_available", lambda: False)
+    reopened = Workspace.open(saved)  # the parquet files are ignored, not an error
+    after = reopened.run()
+    assert set(after.computed) >= {"revenue", "ebitda"}
+    for name, value in ws.run().values.items():
+        np.testing.assert_allclose(np.asarray(value, float), np.asarray(after.values[name], float))
+    path = reopened.save(tmp_path / "slim.epm")
+    names = zipfile.ZipFile(path).namelist()
+    assert "cache/index.json" in names and not [n for n in names if n.endswith(".parquet")]
+    assert Workspace.open(path).run().status["revenue"].state == "ok"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the deployment branches from main. Each keeps only what its target needs:
 #
-#   local-app     epm, the fm CLI and fm serve with frontend-local
+#   local-app     epm, the fm CLI and fm serve with frontend-local, and epm.exe's recipe
 #   web-frontend  frontend-web, deployed by Vercel
 #   web-backend   epm and service/, run with Docker on a server (service/Dockerfile)
 #
@@ -19,8 +19,11 @@ source_ref=${1:-main}
 remote=${REMOTE:-origin}
 push=${PUSH:-1}
 
+# local-app also carries the Windows program's recipe and workflow, so that its v* tags
+# release epm.exe. The workflow's own token can't push a change to a workflow file: when
+# windows-exe.yml changes, run this script by hand (docs/deployment.md#the-windows-program).
 declare -A KEEP=(
-  [local-app]="epm frontend-local examples tests benchmarks docs AGENTS.md CLAUDE.md pyproject.toml .gitignore"
+  [local-app]="epm frontend-local examples tests benchmarks docs packaging .github/workflows/windows-exe.yml AGENTS.md CLAUDE.md pyproject.toml .gitignore"
   [web-frontend]="frontend-web docs .gitignore"
   [web-backend]="epm service examples docs pyproject.toml .dockerignore .gitignore"
 )

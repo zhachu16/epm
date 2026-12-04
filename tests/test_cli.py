@@ -235,3 +235,14 @@ def test_model_discovery_and_packaging(tmp_path, monkeypatch):
     assert data["data"]["values"]["y"]["value"] == 2
     data, code = fmj("init", "a.epm")
     assert code == 1 and data["errors"][0]["code"] == "exists"
+
+    # a folder's only model JSON is found whatever its name, and stands for the folder
+    deal = tmp_path / "deal"
+    deal.mkdir()
+    (Path("a_dir") / "model.json").rename(deal / "deal (2).json")
+    monkeypatch.chdir(deal)
+    data, _ = fmj("run", "-o", "y")
+    assert data["data"]["values"]["y"]["value"] == 2
+    assert fm("-m", "deal (2).json", "metric", "set", "x", "--value", "3").exit_code == 0
+    data, _ = fmj("-m", str(deal), "run", "-o", "y")
+    assert data["data"]["values"]["y"]["value"] == 4

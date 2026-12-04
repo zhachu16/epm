@@ -19,7 +19,7 @@ import typer
 from ..errors import EpmError
 from ..formula.builtins import BUILTINS
 from ..model import Model, Settings
-from ..package import EXTENSION, pack, unpack
+from ..package import EXTENSION, folder_models, pack, package_root, unpack
 from ..workspace import BatchResult, Workspace
 from .output import Output, number, table, values_table
 
@@ -65,16 +65,19 @@ class State:
 
 def find_model(path: Path | None) -> Path:
     if path is not None:
-        return path
+        # a folder's model JSON stands for the folder, so that every way of naming one
+        # model finds the same session
+        return package_root(path)
     cwd = Path.cwd()
-    if (cwd / "model.json").is_file():
+    if len(folder_models(cwd)) == 1:
         return cwd
     found = sorted(cwd.glob(f"*{EXTENSION}"))
     if len(found) == 1:
         return found[0]
     if not found:
         raise EpmError(
-            "no_model", f"no model here: pass -m PATH, or run next to one {EXTENSION} file"
+            "no_model",
+            f"no model here: pass -m PATH, or run in a model's folder or beside one {EXTENSION}",
         )
     raise EpmError(
         "ambiguous_model", f"several models here ({', '.join(f.name for f in found)}); pass -m"
