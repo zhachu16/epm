@@ -101,20 +101,21 @@ Other buttons on the Projects page:
 
 - **New project**: an empty model.
 - **Duplicate**: copy one of your projects.
-- **Import .epm…**: upload a model file you downloaded earlier.
+- **Import…**: upload a model file you downloaded earlier (`.epm`), or a model's JSON file.
+  The JSON file can have any name, as long as it holds a valid model.
 - **Delete**: hides a project. **Show recently deleted → Restore** brings it back (30 days).
 
 ---
 
 ## Step 3: Find your way around
 
-When a model is open, the screen has these parts:
+A model opens on its first table. The screen has these parts:
 
 | Where | What is there |
 | --- | --- |
-| **Top bar** | The project name (click it to rename). The save status: **Saved · v3** means everything is saved. The checks and problems indicators. **Copy link** and **Export .epm**. |
-| **Left side: Explorer** | Everything in the model, in folders: assumptions, metrics, tables, checks and so on. Use the search box to find anything by name or formula. The **+ New** menu adds new things. |
-| **Middle** | Whatever you opened, in tabs. Also the dependency graph (a map of what feeds what). |
+| **Top bar** | The project name (click it to rename). The save status: **Saved · v3** means everything is saved. The checks and problems indicators. **Copy link**, **Upload…** and **Export**. |
+| **Left side: Explorer** | Everything in the model. **Tables**, **Analyses** and **Checks** come first and are open. **Inputs** and **Calculations** come next and are folded: click one to open it, or use the search box to find anything by name or formula. The **+ New** menu adds new things. |
+| **Middle** | Whatever you opened, in tabs. The first tab is always the **Dependency graph** (a map of what feeds what). |
 | **Right side: Inspector** | Click any item and it shows its value for each year, its unit, what it depends on, and what depends on it. |
 | **Bottom** | Three tabs: **Versions** (history), **Files** (uploaded data), **Outputs** (saved results). |
 
@@ -125,6 +126,27 @@ The words you'll see:
 - **Table**: a formatted statement, like an income statement, made from metrics.
 - **Check**: a test that should always pass, like "assets = liabilities + equity".
 - **Analysis**: a sensitivity table or chart, like IRR by entry and exit multiple.
+
+### See where a number comes from
+
+- **In a table, hover over a calculated number.** A small card shows the formula and the
+  numbers it was made from, added up to the total, like this:
+
+  ```
+  gross_profit                  453.60
+    revenue                    1,080.0
+  − cogs                        626.40
+  = gross_profit                453.60
+  ```
+
+  Click a name in the card to open that metric.
+- **On a metric's page**, **Calculated from** lists what its formula reads and **Used by**
+  lists what reads it. Only the direct neighbours are listed: click one to follow the chain
+  a step at a time.
+- **In the dependency graph**, click a metric once. Everything it is calculated from, and
+  everything calculated from it, lights up; the rest fades. Folded folders stay folded and
+  light up if part of the chain is inside. Click the metric again to open it. Click an empty
+  spot to switch the highlight off.
 
 ---
 
@@ -281,8 +303,18 @@ built-in formulas can't do.
 
 - **Copy link** (top bar) copies the project's web address. Anyone with it can open the
   project (this is the early test version).
-- **Export .epm** (top bar) downloads the whole model as one file. Upload it later with
-  **Import .epm…** on the Projects page.
+- **Export** (top bar) offers two downloads:
+  - **Excel workbook (.xlsx)**: the tables, one sheet each. A number that is plain
+    arithmetic is a formula you can click on: if `c = b - a`, `b = 2 + 3` and `a = 1.5`, the
+    cell shows `=(2+3)-1.5`. Anything more involved (a custom function, `prev()`, a loop) is
+    written as its number. **Export to Excel** on a table's page downloads just that table.
+  - **Model archive (.epm)**: the whole model as one file. Upload it later with **Import…**
+    on the Projects page.
+- **Upload…** (top bar) adds a file to the open project and saves a new version:
+  - a data file (CSV or Excel) is stored with the model, ready to be read by a source;
+  - a `.py` file replaces **functions.py**;
+  - a `.json` file replaces the model's definitions (**model.json**). Your data files and
+    functions stay. You are asked first.
 
 ---
 

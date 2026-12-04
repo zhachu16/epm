@@ -28,6 +28,12 @@ export interface GraphModel {
 
 export const groupNodeId = (group: string) => `group:${group}`;
 
+/** The node a metric is drawn as: itself, or its group's node while the group is collapsed. */
+const endpointOf = (metrics: Record<string, MetricInfo>, closed: Set<string>) => (name: string) => {
+  const g = metrics[name].group;
+  return closed.has(g) ? groupNodeId(g) : name;
+};
+
 /**
  * Metrics as nodes inside groups (tables, else top-level folders). Collapsing a group
  * replaces its members with one node and merges the edges that touch them.
@@ -45,10 +51,7 @@ export function buildGraph(
     const g = metrics[name].group;
     groups.set(g, [...(groups.get(g) ?? []), name]);
   }
-  const endpoint = (name: string) => {
-    const g = metrics[name].group;
-    return closed.has(g) ? groupNodeId(g) : name;
-  };
+  const endpoint = endpointOf(metrics, closed);
   const edges = new Map<string, GraphEdge>();
   for (const target of names) {
     for (const [source, lag] of Object.entries(metrics[target].deps) as [string, Lag][]) {
@@ -76,28 +79,81 @@ export function buildGraph(
   };
 }
 
+export interface Chain {
+  upstream: Set<string>; // everything `start` is calculated from, however many steps away
+  downstream: Set<string>; // everything calculated from it
+}
+
+/**
+ * Every chain of calculation through a metric. The two directions are walked separately:
+ * in a loop a metric is both above and below `start`, and what reads it still belongs.
+ */
+export function chain(metrics: Record<string, MetricInfo>, start: string): Chain {
+  const walk = (next: (name: string) => string[]) => {
+    const seen = new Set<string>();
+    const stack = [start];
+    while (stack.length) {
+      const n = stack.pop()!;
+      for (const m of next(n)) {
+        if (m !== start && !seen.has(m) && metrics[m]) {
+          seen.add(m);
+          stack.push(m);
+        }
+      }
+    }
+    return seen;
+  };
+  return {
+    upstream: walk((n) => Object.keys(metrics[n]?.deps ?? {})),
+    downstream: walk((n) => metrics[n]?.used_by ?? []),
+  };
+}
+
 /** A metric and everything it depends on, or everything that depends on it. */
 export function neighbourhood(
   metrics: Record<string, MetricInfo>,
   start: string,
   direction: "upstream" | "downstream" | "both",
 ): Set<string> {
-  const out = new Set<string>([start]);
-  const walk = (next: (n: string) => string[]) => {
-    const stack = [start];
-    while (stack.length) {
-      const n = stack.pop()!;
-      for (const m of next(n)) {
-        if (!out.has(m) && metrics[m]) {
-          out.add(m);
-          stack.push(m);
-        }
-      }
+  const { upstream, downstream } = chain(metrics, start);
+  return new Set([start, ...(direction === "downstream" ? [] : upstream), ...(direction === "upstream" ? [] : downstream)]);
+}
+
+export interface Highlight {
+  nodes: Set<string>; // drawn nodes: metrics, or the collapsed groups that hold them
+  edges: Set<string>; // drawn edges, by id
+}
+
+/**
+ * The drawn nodes and edges on a chain of calculation through `start`. A metric inside a
+ * collapsed group lights up the group's node, so nothing has to be expanded to see where
+ * a chain goes.
+ */
+export function chainHighlight(
+  metrics: Record<string, MetricInfo>,
+  start: string,
+  collapsed: string[] = [],
+  only?: Set<string>,
+): Highlight {
+  const { upstream, downstream } = chain(metrics, start);
+  const above = new Set([start, ...upstream]);
+  const below = new Set([start, ...downstream]);
+  const shown = (name: string) => Boolean(metrics[name]) && (!only || only.has(name));
+  const endpoint = endpointOf(metrics, new Set(collapsed));
+  const nodes = new Set<string>();
+  const edges = new Set<string>();
+  for (const name of [...above, ...below]) if (shown(name)) nodes.add(endpoint(name));
+  for (const target of Object.keys(metrics)) {
+    if (!shown(target)) continue;
+    for (const source of Object.keys(metrics[target].deps)) {
+      // an edge is on a chain through `start` when it leads to it or away from it
+      if (!shown(source) || !(above.has(target) || below.has(source))) continue;
+      const s = endpoint(source);
+      const t = endpoint(target);
+      if (s !== t) edges.add(`${s}->${t}`);
     }
-  };
-  if (direction !== "downstream") walk((n) => Object.keys(metrics[n]?.deps ?? {}));
-  if (direction !== "upstream") walk((n) => metrics[n]?.used_by ?? []);
-  return out;
+  }
+  return { nodes, edges };
 }
 
 /** A key that changes only when the drawn structure changes (not when values do). */
