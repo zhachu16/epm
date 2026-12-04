@@ -59,6 +59,10 @@ fm -m examples/lbo analysis run entry_exit_irr --plot irr.png
 fm -m examples/lbo trace ebit --upstream
 ```
 
+```bash
+fm -m examples/lbo export atlas.xlsx
+```
+
 Add `--json` to any command for a `{ok, data, errors, warnings}` envelope.
 
 ## Web UI
@@ -80,6 +84,13 @@ While it runs, `fm` commands for that model run inside the session, so edits fro
 agents and the browser share one history and appear live in the UI. Agents propose changes
 with `fm apply changes.json --propose`; they show up in the **Changes** panel with a diff
 and their effect on key outputs, ready to commit or reject.
+
+A model opens on its first table. Hovering a calculated value shows what it is made of,
+and a metric's page links to what it is calculated from and to what uses it. In the
+**Graph** tab, clicking a metric highlights every chain of calculation through it; a
+second click opens it, and a click on the canvas clears the highlight. **Export**
+downloads the model as an `.epm` archive or its tables as an Excel workbook, and
+**Upload…** adds a data file, a functions script or a model's JSON file to the open model.
 
 ## Building a model
 
@@ -210,6 +221,25 @@ def amortization_schedule(principal, annual_pct, is_forecast):
 - **Not a security boundary.** This contains runaway or careless code but cannot stop
   malicious code, so only open models whose functions you trust.
 
+## Excel export
+
+`fm export model.xlsx` writes the tables to an Excel workbook, one sheet per table
+(`--table NAME`, repeatable, picks some). The workbook is for reading and checking the
+numbers, not a second copy of the model, so it has no cell references. A metric that is
+plain arithmetic (`+ - * / **` on numbers and other metrics) becomes a formula on the
+numbers behind it, traced through every arithmetic metric it reads:
+
+```text
+a = 1.5      b = 2 + 3      c = b - a          c is exported as  =(2+3)-1.5
+```
+
+A metric that calls a function (`prev`, `where`, `irr`, a custom function, …), compares
+values, or belongs to a recurrence or a circularity is exported as its calculated number,
+and a formula that reads it uses that number. Inputs and history periods are numbers too.
+Before a formula is written it is evaluated the way Excel would evaluate it and compared
+with the model's value; a cell that would differ, or would be too long for Excel, gets the
+value instead. `fm show NAME` reports which kind a metric is, under `relation`.
+
 ## Packages
 
 A `.epm` file is an ordinary ZIP archive:
@@ -220,3 +250,10 @@ A `.epm` file is an ordinary ZIP archive:
 
 Archives are written atomically and deterministically. The same layout works unpacked in a
 directory; `fm pack` and `fm unpack` convert between the two.
+
+The model file can have another name. Where there is no `model.json`, the one `.json` file
+at the top of the archive or directory that holds a valid model is used, and changes are
+saved back under that name. A model's JSON file also works on its own:
+`fm -m deal_v2.json validate` reads it, `fm pack deal_v2.json deal.epm` makes an archive of
+it, and `fm -m deal_v2.json serve` imports it into `deal_v2.epm` beside it, where input
+files and functions can be added.

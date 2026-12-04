@@ -34,6 +34,7 @@ epm/                    core Python package, shared by the local app and the clo
   ops/                  structured operations, batches, validation, history
   analysis/             run, sweep, analyses and checks
   package/              ZIP archive read/write and fingerprints
+  export/               Excel export: tables as a workbook, plain arithmetic as formulas
   workspace.py          the shared Python API (Workspace class)
   cli/                  Typer app: `fm ...`, every command supports --json
   server/               `fm serve`: the local session server
@@ -228,6 +229,8 @@ All three surfaces, the UI, the CLI and agents, go through one ops layer:
 - **Rename** rewrites references with an AST-preserving rewrite of every formula, table,
   analysis, check and circularity that uses the name.
 - **Delete** fails while references remain and lists them. `--force` is not offered in v1.
+  References are judged once the whole batch is applied, so objects can be deleted together
+  with what uses them, in any order (section 13).
 - **Previews.** Any batch can be previewed without committing (`fm apply changes.json
   --dry-run`). A preview shows the definition diff, and the old value, new value and Δ for
   selected outputs (by default, the outputs of the model's key analyses and checks).
@@ -282,7 +285,7 @@ fm metric delete NAME
 fm source add|set|delete ...
 fm function add|set|delete ...   # also: fm function edit (opens $EDITOR)
 fm table ... / fm analysis ... / fm check ...
-fm trace NAME --upstream|--downstream [--depth N]
+fm trace NAME --upstream|--downstream|--both [--depth N]
 fm validate
 fm run [--set k=v ...] [--output a,b]
 fm sweep --input "k=v1,v2" [--input ...] --output X [--mode grid|zip]
@@ -291,6 +294,7 @@ fm apply changes.json [--dry-run | --propose]
 fm pending list|show|commit|reject ID
 fm history | fm undo | fm redo | fm rollback ID   # need a running fm serve session
 fm pack DIR / fm unpack FILE DIR
+fm export FILE.xlsx [--table NAME ...]
 fm serve [--port 8765]
 ```
 
@@ -307,6 +311,7 @@ The HTTP API mirrors the Python API: `GET /api/state` (model, values, statuses, 
 diagnostics, history and pending in one snapshot), `GET /api/trace/{name}`,
 `GET /api/sources/{name}/preview`, `POST /api/batches` (`commit`, `dry_run` or `propose`),
 `PUT /api/model` and `PUT /api/functions` (whole-file edits, diffed into ops),
+`PUT /api/files/{path}` (an input file, as an op), `GET /api/export?format=epm|xlsx`,
 `POST /api/pending/{id}/commit|reject`, `POST /api/undo`, `/api/redo`,
 `/api/rollback/{id}`, `POST /api/run`, `/api/sweep`, `/api/analyses/{name}/run` and
 `POST /api/cli`.
@@ -322,14 +327,16 @@ A standalone Vite + React + TypeScript app in `frontend-local/` (formerly `front
 served by `fm serve` from `frontend-local/dist`. The cloud web app is a separate package,
 `frontend-web/` (section 12.8).
 
-- **Left (explorer).** A searchable tree of folders → inputs, metrics, tables, functions,
-  analyses, checks, sources, circularities, axes and files, with status badges, and a
-  **New** menu for each kind of object.
+- **Left (explorer).** A searchable tree: tables, analyses and checks first and open, then
+  inputs and calculations (folded until opened or searched), functions, sources,
+  circularities, axes and files, with status badges, and a **New** menu for each kind of
+  object.
 - **Centre (tabs).**
   - Metric editor: a form (formula, value, per-period values or source binding; unit, axis,
     scope, folder), with the formula in Monaco with completion of metrics, built-ins and
     functions, and hover showing values.
   - Table editor: rows with labels, styles, headers and reordering, rendered with values.
+    Hovering a calculated value shows what it is made of (section 13).
   - Function editor, plus `functions.py` and `model.json` text editors.
   - Source mapping editor with file upload and a preview of what metrics can bind to.
   - Analysis editor: inputs as value lists or ranges, outputs, grid or paired mode, a line or
@@ -337,11 +344,13 @@ served by `fm serve` from `frontend-local/dist`. The cloud web app is a separate
   - JSON editors for checks, circularities, axes and settings.
   - Every editor has **Preview** (a dry run shown in Changes) and **Save**; all edits go
     through the ops layer.
-- **Default view (graph).** React Flow with an elkjs layered layout. Nodes are metrics; table
-  groups are collapsible compound nodes, collapsed into an overview for large models.
-  Hovering a node or edge shows its formula and value; clicking opens the metric. Circular
-  members are marked, and the graph can be filtered to the upstream or downstream of a
-  selection.
+- **Graph (the first tab).** React Flow with an elkjs layered layout. Nodes are metrics;
+  table groups are collapsible compound nodes, collapsed into an overview for large models.
+  Hovering a node or edge shows its formula and value. Clicking a metric highlights every
+  chain of calculation through it, a second click opens it, and a click on the canvas
+  clears the highlight. Circular members are marked, and the graph can be filtered to the
+  upstream or downstream of a selection. A model opens on its first table, or its first
+  analysis; the graph is the default only when it has neither.
 - **Right (inspector).** For the selected metric: value (a sparkline and table for a series),
   definition, unit, axis, dependencies and dependants (both clickable), status and
   fingerprint.
@@ -598,10 +607,10 @@ All under `/api`, JSON in and out, errors as `{code, message}`. CORS allows any 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /projects?q=` · `POST /projects` | List and search; create (empty, or `{"from": "example-lbo"}`) |
-| `POST /projects/import?name=` | Upload an `.epm` (the request body) as a new project |
+| `POST /projects/import?name=` | Upload an `.epm`, or a model's JSON file (the request body), as a new project |
 | `GET /projects/{id}` · `PATCH /projects/{id}` · `DELETE /projects/{id}` | Metadata; rename; delete |
 | `POST /projects/{id}/duplicate` · `POST /projects/{id}/restore` | Copy; undelete |
-| `GET /projects/{id}/export?version=` | Download the `.epm` |
+| `GET /projects/{id}/export?version=&format=&table=` | Download the `.epm`, or with `format=xlsx` the tables as a workbook |
 | `GET /projects/{id}/state` | The UI snapshot (same shape as `fm serve`), plus `project` and `version` |
 | `POST /projects/{id}/batches` | `{ops, mode, expected_version, label}` |
 | `GET /projects/{id}/trace/{name}` · `GET /projects/{id}/sources/{name}/preview` | As locally |
@@ -624,7 +633,7 @@ Tools mirror the service layer; every tool except the first three requires `proj
 | `list_objects`, `show`, `trace`, `validate`, `list_builtins` | Read the model |
 | `apply_batch` | `ops`, `mode` (`commit` or `dry_run`), optional `expected_version`, `label` |
 | `run`, `sweep`, `run_analysis` | Results as JSON; `save` stores an output |
-| `list_files`, `list_outputs`, `export_project` | Exports return a download URL on the HTTP API |
+| `list_files`, `list_outputs`, `export_project` | Exports return a download URL on the HTTP API; `format` is `epm` or `xlsx` |
 | `list_versions`, `undo`, `rollback` | `rollback(project_id, version)` restores that version, so a person can simply ask the agent to undo or roll back |
 
 Tool descriptions carry the ground rules from the agent guide (read before writing, preview
@@ -639,14 +648,15 @@ points it at the service; `vercel.json` rewrites routes to `index.html`.
 
 - **Routes.** `/` projects, `/p/:projectId` a project, `/docs` the user guide.
 - **Projects page.** Search, create, open, rename, duplicate, delete, and import or export
-  `.epm` files. The example project is pinned at the top.
+  `.epm` files; a model's JSON file imports too. The example project is pinned at the top.
 - **Project view.** The local UI's layout (explorer, graph, editors, inspector, bottom
   panel) without the terminal, proposals and undo/redo buttons.
 - **Autosave.** Form editors commit on save, and the text editors (`model.json`,
   `functions.py`) commit after a pause in typing, each with `expected_version`. The top bar
   shows the save state: saving, saved (version and time), conflict (reload, keeping the
   unsaved text to copy), or error.
-- **Versions panel.** Each version's label, source and time, with download and restore.
+- **Versions panel.** Each version's label, source and time, with download (`.epm` or
+  `.xlsx`) and restore.
 - **Files and outputs.** Upload and download inputs; download run results, sweep results
   and analysis plots (PNG) saved as outputs.
 - **Example project.** A read-only banner and a **Make an editable copy** button; editors
@@ -743,7 +753,54 @@ points it at the service; `vercel.json` rewrites routes to `index.html`.
   credentials, to `service/deployment.py`, which updates from `main`; `WEB_URL` there gives
   MCP results their links to the web app.
 
-## 13. Risks
+## 13. Relations, the Excel export and reading views
+
+- **Relations.** `engine/relations.py` classifies every metric from its formula's IR and the
+  plan (`engine.relations`): `input`, `arithmetic` (only `+ - * / **`, signs, numbers and
+  metric names, outside any recurrence or circularity) or `complex`, with the reason: a
+  custom function, a built-in, a comparison or other logic, a recurrence, a circularity,
+  or an error. A formula that is one flat sum or product also lists its signed `terms`.
+  It is a property of a node, not of an edge: an edge only carries a lag, and a
+  same-period edge says nothing about how the value is used. `fm show`, the HTTP and MCP
+  `show` and the UI snapshot all carry it.
+- **The graph module needed one addition.** `DependencyGraph.chain(name)` is everything
+  upstream, then everything downstream, with the members of a loop listed once; `trace`
+  takes `both` for it (`fm trace --both`, HTTP, MCP). The apps compute the same set from
+  the snapshot's `deps` and `used_by`: an edge `a → b` lies on a chain through `x` when `b`
+  is `x` or upstream of it, or `a` is `x` or downstream of it. Metrics that only share an
+  input with `x` are not part of it.
+- **Excel export.** `export/` writes each table as a sheet, with XlsxWriter. A cell of an
+  arithmetic metric becomes a formula on numbers: the metric's formula is expanded through
+  every arithmetic metric it reads, and anything else it reads (an input, a complex metric,
+  a history period) contributes its calculated number for that period, so
+  `c = b - a`, `b = 2 + 3`, `a = 1.5` gives `=(2+3)-1.5`. There are no cell references:
+  the workbook is for reading and checking, not a second model. Each formula is evaluated
+  the way Excel would evaluate it and compared with the engine's value, and a cell that
+  would differ is written as the number. A formula too long for a cell has its longest
+  chains written as their numbers. Every formula also carries its value, so the file
+  reads correctly before Excel recalculates.
+- **Reading views.** A model opens on its first table. Hovering a calculated value in a
+  table shows a breakdown: the formula, then each metric it reads with its value in that
+  period, signed and totalled when the relation has `terms`; a history period names the
+  source it was read from. A metric's page lists **Calculated from** and **Used by**, one
+  step each way. The breakdown is built in the browser from the snapshot.
+- **Model files.** A package's model file need not be called `model.json`: without one,
+  the single top-level `.json` file that holds a valid model is used, and saved back under
+  its name. A model's JSON file also works on its own: `fm` reads it, and saves it while
+  it has no input files or functions; the service imports it as a project; and `fm serve`
+  imports it into an archive beside it, where the app can add files.
+- **Uploads into an open model.** The apps add a data file under `inputs/` (a `file` op), a
+  `.py` file as `functions.py`, or a `.json` file as the definitions (`PUT /model`), each
+  one batch in the history. A file without `settings.name` keeps the open model's name.
+  The path a `file` op adds or renames to must name one file under `inputs/`, with no
+  `..` and no empty or `.` parts: saving writes a file at exactly that path.
+- **Deleting together.** Replacing the definitions deletes most of a model at once, which
+  the op-by-op reference check refused: each object was still used by one deleted later,
+  and a metric that reads its own previous period was "used by" itself. `apply_ops` now
+  checks deletes against the state at the end of the batch. The inverse of such a batch is
+  applied the same way, and undo also puts each collection back in the order it had.
+
+## 14. Risks
 
 - **Recurrence speed.** Period stepping is slower than vectorized evaluation. Mitigated by
   scalar point evaluation (see the M12 notes), and models have few periods (about 10–40).

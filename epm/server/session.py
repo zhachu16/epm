@@ -69,7 +69,7 @@ class Session:
         p = self.path
         if p.is_dir():
             inputs = p / "inputs"
-            files = [p / "model.json", p / "functions.py"]
+            files = [p / self.ws.model_file, p / "functions.py"]
             files += sorted(inputs.rglob("*")) if inputs.is_dir() else []
         else:
             files = [p]
@@ -186,6 +186,7 @@ def workspace_snapshot(ws: Workspace, path: str | None = None) -> dict[str, Any]
             "formula": d.formula,
             "deps": cm.refs,  # name -> lag; null means the whole series
             "used_by": sorted(engine.graph.dependants.get(name, {})),
+            "relation": engine.relations[name].to_dict(),
             "status": run.status[name].to_dict() if name in run.status else None,
             "value": value_to_dict(run.values[name]) if name in run.values else None,
             "fingerprint": engine.fingerprints.get(name),

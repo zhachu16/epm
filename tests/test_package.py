@@ -182,3 +182,104 @@ def test_bad_archives(tmp_path):
 def test_input_paths_are_checked(ws):
     with pytest.raises(EpmError, match="under 'inputs/'"):
         ws.set_input("secrets.csv", b"")
+    with pytest.raises(EpmError, match="not contain '..'"):
+        ws.set_input("inputs/../secrets.csv", b"")
+    with pytest.raises(EpmError, match="must name a file"):
+        ws.set_input("inputs/", b"")
+
+
+# -- model files under any name ---------------------------------------------------------------
+
+TAX = {"op": "update", "kind": "metric", "name": "tax_rate", "set": {"value": 0.31}}
+
+
+def test_the_model_file_in_a_package_can_have_any_name(ws, tmp_path):
+    text = FIXTURE.read_text()
+    with zipfile.ZipFile(tmp_path / "named.epm", "w") as zf:
+        zf.writestr("three_statement.json", text)
+        zf.writestr("notes.json", '{"about": "not a model"}')
+        zf.writestr("nested/other.json", text)  # only the top level is looked at
+        zf.writestr("inputs/a.csv", "x")
+    pkg = read_package(tmp_path / "named.epm")
+    assert pkg.model == ws.model and pkg.model_file == "three_statement.json"
+    assert pkg.inputs == {"inputs/a.csv": b"x"}
+    assert read_package_bytes((tmp_path / "named.epm").read_bytes()).model == ws.model
+
+    # saved back under its own name, in an archive and in a directory
+    opened = Workspace.open(tmp_path / "named.epm")
+    opened.apply([TAX])
+    opened.save(include_cache=False)
+    assert zipfile.ZipFile(tmp_path / "named.epm").namelist() == [
+        "three_statement.json",
+        "inputs/a.csv",
+    ]
+    folder = tmp_path / "dir"
+    unpack(tmp_path / "named.epm", folder)
+    assert sorted(p.name for p in folder.iterdir()) == ["inputs", "three_statement.json"]
+    in_folder = Workspace.open(folder)
+    assert in_folder.model.metrics["tax_rate"].value == 0.31
+    in_folder.apply([{**TAX, "set": {"value": 0.32}}])
+    in_folder.save(include_cache=False)
+    assert not (folder / "model.json").exists()
+    assert load_model(folder / "three_statement.json").metrics["tax_rate"].value == 0.32
+
+    # model.json, when there is one, is the model
+    (folder / "model.json").write_text(text)
+    assert read_package(folder).model_file == "model.json"
+    assert read_package(folder).model.metrics["tax_rate"].value == 0.25
+
+
+def test_packages_without_one_clear_model_file(tmp_path):
+    text = FIXTURE.read_text()
+    with zipfile.ZipFile(tmp_path / "two.epm", "w") as zf:
+        zf.writestr("a.json", text)
+        zf.writestr("b.json", text)
+    with pytest.raises(EpmError, match=r"several model files \(a.json, b.json\)") as e:
+        read_package(tmp_path / "two.epm")
+    assert e.value.code == "invalid_package"
+    with zipfile.ZipFile(tmp_path / "wrong.epm", "w") as zf:
+        zf.writestr("deal.json", '{"metrics": {"x": {}}}')
+    with pytest.raises(EpmError, match="deal.json is invalid") as e:
+        read_package(tmp_path / "wrong.epm")
+    assert e.value.code == "invalid_model"
+    with zipfile.ZipFile(tmp_path / "none.epm", "w") as zf:
+        zf.writestr("a.json", "[1, 2]")
+        zf.writestr("b.json", '{"rows": []}')
+    with pytest.raises(EpmError, match=r"no model.json \(none of a.json, b.json is a valid model"):
+        read_package(tmp_path / "none.epm")
+    with zipfile.ZipFile(tmp_path / "text.epm", "w") as zf:
+        zf.writestr("model.json", "hello")
+    with pytest.raises(EpmError, match="model.json is invalid"):
+        read_package(tmp_path / "text.epm")
+
+
+def test_a_single_model_file(ws, tmp_path):
+    path = tmp_path / "any_file_name.json"
+    path.write_bytes(b"\xef\xbb\xbf" + FIXTURE.read_bytes())  # as saved by some editors
+    opened = Workspace.open(path)
+    assert opened.model == ws.model and opened.inputs == {} and opened.functions is None
+    assert opened.run().checks["balance_sheet_balances"].passed
+    assert read_package_bytes(path.read_bytes()).model == ws.model
+
+    # the model alone is saved in place
+    opened.apply([TAX])
+    assert opened.save() == path
+    assert [p.name for p in tmp_path.iterdir()] == ["any_file_name.json"]
+    assert load_model(path).metrics["tax_rate"].value == 0.31
+    assert json.loads(path.read_text())["settings"]["name"] == "Toy three-statement model"
+
+    # anything more needs a package
+    opened.set_input("inputs/a.csv", b"x")
+    with pytest.raises(EpmError, match="single model file .* fm pack any_file_name.json") as e:
+        opened.save()
+    assert e.value.code == "invalid_path"
+    pack(path, tmp_path / "packed.epm")
+    packed = read_package(tmp_path / "packed.epm")
+    assert packed.model_file == "model.json" and packed.model == opened.model
+
+    (tmp_path / "wrong.json").write_text('{"metrics": {"x": {}}}')
+    with pytest.raises(EpmError, match="is not a valid model") as e:
+        Workspace.open(tmp_path / "wrong.json")
+    assert e.value.code == "invalid_model"
+    with pytest.raises(EpmError, match="not a ZIP archive or a JSON model"):
+        read_package_bytes(b"[1, 2, 3]")

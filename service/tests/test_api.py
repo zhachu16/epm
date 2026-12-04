@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+import io
+import json
+
+import openpyxl
+
 from service.projects import EXAMPLE_ID
 
 TAX = {"op": "update", "kind": "metric", "name": "tax_rate", "set": {"value": 0.3}}
@@ -47,6 +52,14 @@ def test_reading_endpoints(client):
     assert "tax_rate" in [m["name"] for m in metrics]
     trace = client.get(f"{base}/trace/ebit", params={"direction": "upstream", "depth": 1}).json()
     assert "ebitda" in trace["metrics"]
+    chain = client.get(f"{base}/trace/ebit", params={"direction": "both"}).json()["metrics"]
+    assert {"ebitda", "revenue", "net_income"} <= set(chain) and "ebit" not in chain
+    sideways = client.get(f"{base}/trace/ebit", params={"direction": "sideways"})
+    assert sideways.status_code == 400
+    assert client.get(f"{base}/show/ebit").json()["relation"]["kind"] == "arithmetic"
+    assert client.get(f"{base}/show/revenue").json()["relation"]["reason"] == "function"
+    relation = client.get(f"{base}/state").json()["metrics"]["interest_expense"]["relation"]
+    assert relation["kind"] == "complex" and relation["reason"] == "circular"
     assert "diagnostics" in client.get(f"{base}/validate").json()
     assert client.get(f"{base}/tables/returns").json()["rows"]
     preview = client.get(f"{base}/sources/is/preview").json()
@@ -114,6 +127,18 @@ def test_import_export_and_files(client):
     bad = client.post("/api/projects/import", content=b"nope")
     assert bad.status_code == 400 and bad.json()["errors"][0]["code"] == "invalid_package"
 
+    # the JSON of a model, under whatever file name it had, makes a project too
+    model = client.get(f"{base}/state").json()["model"]
+    model["metrics"]["tax_rate"]["value"] = 0.31
+    from_json = client.post("/api/projects/import?name=From%20JSON", content=json.dumps(model))
+    assert from_json.status_code == 201 and from_json.json()["name"] == "From JSON"
+    json_base = f"/api/projects/{from_json.json()['id']}"
+    assert client.get(f"{json_base}/show/tax_rate").json()["value"] == 0.31
+    assert client.get(f"{json_base}/state").json()["model"]["settings"]["name"] == "From JSON"
+    assert client.get(f"{json_base}/files").json() == []  # a model alone has no input files
+    wrong = client.post("/api/projects/import", content=b'{"metrics": {"x": {}}}')
+    assert wrong.status_code == 400 and wrong.json()["errors"][0]["code"] == "invalid_model"
+
     assert client.put(f"{base}/files/extra.csv", content=b"item,2024\nx,1\n").json()["committed"]
     names = [f["name"] for f in client.get(f"{base}/files").json()]
     assert "inputs/extra.csv" in names
@@ -121,6 +146,38 @@ def test_import_export_and_files(client):
     assert client.get(f"{base}/files/extra.csv?version=1").status_code == 404
     assert client.delete(f"{base}/files/extra.csv").json()["committed"]
     assert client.get(f"{base}/files/extra.csv").status_code == 404
+
+
+def test_export_as_excel(client):
+    pid = copy_example(client)
+    base = f"/api/projects/{pid}"
+    assert client.post(f"{base}/batches", json={"ops": [TAX]}).json()["version"] == 2
+
+    exported = client.get(f"{base}/export", params={"format": "xlsx"})
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].endswith("spreadsheetml.sheet")
+    assert "atlas.xlsx" in exported.headers["content-disposition"]
+    book = openpyxl.load_workbook(io.BytesIO(exported.content))
+    assert book.sheetnames[:2] == ["sources_and_uses", "income_statement"]
+    assert book["income_statement"]["C7"].value == "=820-492"  # gross profit in 2022
+    stored = openpyxl.load_workbook(io.BytesIO(exported.content), data_only=True)
+    assert stored["income_statement"]["C7"].value == 328
+
+    # an earlier version, and only some of the tables
+    old = client.get(f"{base}/versions/1/export", params={"format": "xlsx", "table": "returns"})
+    assert "atlas-v1.xlsx" in old.headers["content-disposition"]
+    assert openpyxl.load_workbook(io.BytesIO(old.content)).sheetnames == ["returns"]
+    same = client.get(f"{base}/export", params={"format": "xlsx", "version": 1})
+    assert "atlas-v1.xlsx" in same.headers["content-disposition"]
+    assert client.get(f"{base}/versions/1/export").headers["content-type"] == "application/zip"
+
+    bad = client.get(f"{base}/export", params={"format": "pdf"})
+    assert bad.status_code == 400 and bad.json()["errors"][0]["code"] == "invalid_argument"
+    missing = client.get(f"{base}/export", params={"format": "xlsx", "table": "nope"})
+    assert missing.status_code == 404 and missing.json()["errors"][0]["code"] == "not_found"
+    empty = client.post("/api/projects", json={"name": "Empty"}).json()["id"]
+    none = client.get(f"/api/projects/{empty}/export", params={"format": "xlsx"})
+    assert none.status_code == 400 and none.json()["errors"][0]["code"] == "no_tables"
 
 
 def test_runs_and_outputs(client):

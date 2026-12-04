@@ -8,12 +8,18 @@ import { Explorer } from "./components/Explorer";
 import { Inspector } from "./components/Inspector";
 import { TopBar } from "./components/TopBar";
 import { setFormulaContext } from "./lib/monaco";
+import { firstView } from "./lib/tree";
+import { useStore } from "./store";
 
 export default function App() {
   useServerEvents();
   const { data: state, error, isLoading } = useAppState();
   useEffect(() => {
     if (state) setFormulaContext(state);
+  }, [state]);
+  // the model opens on its first table or analysis; the graph is the tab beside it
+  useEffect(() => {
+    if (state) useStore.getState().start(firstView(state.model));
   }, [state]);
 
   if (isLoading) return <div className="empty">Loading model…</div>;

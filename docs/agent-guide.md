@@ -22,7 +22,10 @@ as `apply_batch` and `show`, with a `project_id`; see the [user guide](user-guid
   `functions.py`, run in an isolated worker.
 
 A model lives in a `.epm` archive (a ZIP) or an unpacked directory with `model.json`,
-`inputs/`, an optional `functions.py`, and a `cache/` of calculated values.
+`inputs/`, an optional `functions.py`, and a `cache/` of calculated values. The model file
+may have another name (`deal_v2.json`) as long as it is the only valid model at the top
+level, and `-m` also takes a model's JSON file on its own while it needs no input files or
+functions; `fm pack deal_v2.json deal.epm` turns one into an archive.
 
 ## Ground rules
 
@@ -81,10 +84,12 @@ fm -m examples/lbo --json validate
   `tables`, `checks`, `circularities`, `analyses`, `files`, or `builtins` (the formula
   functions, with signatures). `--search` matches names, folders and descriptions.
 - **`show NAME`** gives the definition and, for a metric, its value, axis, unit, status,
-  dependencies (`depends_on`) and dependants (`used_by`). `show settings` gives the model's
-  settings (name, currency, default axis, key outputs).
-- **`trace NAME`** walks dependencies `--upstream` (what it reads) or `--downstream` (what
-  reads it).
+  dependencies (`depends_on`), dependants (`used_by`) and `relation` (see
+  [relations](#relations-and-the-excel-export)). `show settings` gives the model's settings
+  (name, currency, default axis, key outputs).
+- **`trace NAME`** walks dependencies `--upstream` (what it reads), `--downstream` (what
+  reads it) or `--both`: every chain of calculation through the metric, which is what the
+  app highlights when a metric is selected in the relationship graph.
 - **`validate`** reports every diagnostic without running scenarios.
 
 Set `EPM_MODEL` instead of repeating `-m`.
@@ -112,6 +117,38 @@ fm -m examples/lbo --json analysis run entry_exit_irr
   rest still run.
 - **Speed.** Scenarios reuse everything the swept inputs don't affect. A 1,000-scenario
   sweep of the sample LBO takes a few seconds.
+
+## Relations and the Excel export
+
+```bash
+fm -m examples/lbo --json show ebit
+```
+
+```bash
+fm -m examples/lbo --json export atlas.xlsx --table income_statement --table returns
+```
+
+Every metric has a `relation` that says how it is calculated from what it reads:
+
+| `kind` | Meaning |
+| --- | --- |
+| `input` | A value, values per period, or a value read from a source. |
+| `arithmetic` | A formula of `+ - * / **` on numbers and metrics only. |
+| `complex` | Anything else, with a `reason` and a `detail` sentence: `function` (a built-in such as `prev` or `where`), `custom_function`, `logic` (comparisons, `and`/`or`/`not`, `//`, `%`), `recurrence`, `circular`, or `error`. |
+
+When the formula is one sum or one product of metrics and numbers, `terms` lists the
+operands with their operators: `ebit` is `+ebitda`, `-depreciation_amortization`. A metric
+in a loop keeps its `terms`, though it is `complex`.
+
+`fm export PATH.xlsx` writes the tables to an Excel workbook, one sheet per table
+(`--table` picks some; without it, all of them). It uses that classification. An
+`arithmetic` metric becomes a formula on plain numbers, with each arithmetic metric it
+reads written out in brackets in turn: with `a = 1.5`, `b = 2 + 3` and `c = b - a`, the
+cell for `c` holds `=(2+3)-1.5`. A `complex` metric or an input ends the chain as its
+calculated number, as does a history period that comes from a source. The workbook has no
+cell references and does not recalculate the model; change the model and export again.
+The same workbook is behind **Export** in the app and `export_project` with
+`format="xlsx"` on the hosted service.
 
 ## Changing a model
 
@@ -161,7 +198,7 @@ it referred to `sga_pct` instead of `sga_pct_revenue`, the preview would have fa
 | `create` | `kind`, `name`, `def` | Add an object. Fails if the name is taken. |
 | `update` | `kind`, `name`, `set` | Merge `set` into the definition; `null` clears a field. |
 | `upsert` | `kind`, `name`, `set` | `update` if it exists, otherwise `create` from `set`. |
-| `delete` | `kind`, `name` | Remove it. Fails while anything still references it. |
+| `delete` | `kind`, `name` | Remove it. Fails while anything left after the batch still references it, so an object can go together with what uses it. |
 | `rename` | `kind`, `name`, `to` | Rename it and update every reference, in formulas, tables, checks, analyses and circularities. |
 
 `kind` is one of `metric`, `axis`, `source`, `table`, `check`, `circularity`, `analysis`,
@@ -315,7 +352,7 @@ immediately and can undo them.
 
 Without a session these commands fail with `no_session`: history and proposals live in the
 session's memory, and each standalone `fm` command is its own session. `fm serve`, `init`,
-`pack` and `unpack` always run locally.
+`pack`, `unpack` and `export` always run locally.
 
 ## Diagnostics
 
@@ -362,4 +399,5 @@ ws.close()
 ```
 
 `ws.apply(ops, mode="commit")` commits and `ws.undo()` reverts. `ws.save(path)` writes an
-archive or directory.
+archive or directory. `ws.engine.relations[name]` is a metric's relation, and
+`ws.export_xlsx(tables=None)` returns the Excel workbook as bytes.

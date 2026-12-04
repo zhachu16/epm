@@ -29,6 +29,7 @@ from epm import Workspace
 from epm.cli.output import clean
 from epm.engine.cache import ValueCache
 from epm.errors import EpmError
+from epm.export import MEDIA_TYPE as XLSX_TYPE
 from epm.formula.builtins import BUILTINS
 from epm.model import Model, Settings
 from epm.ops import Op, ops_from_model
@@ -296,6 +297,7 @@ class Projects:
     def import_epm(
         self, data: bytes, name: str | None = None, description: str = ""
     ) -> dict[str, Any]:
+        """A new project from a ``.epm`` archive, or from the JSON of a model alone."""
         pkg = read_package_bytes(data)
         ws = Workspace(pkg.model, pkg.inputs, pkg.functions)
         name = (name or "").strip() or pkg.model.settings.name or "Imported model"
@@ -368,6 +370,29 @@ class Projects:
         suffix = "" if version is None else f"-v{v.number}"
         return f"{slug(project.name)}{suffix}.epm", self._blob(v.blob_key)
 
+    def export_xlsx(
+        self, project_id: str, version: int | None = None, tables: list[str] | None = None
+    ) -> tuple[str, bytes]:
+        """``(filename, workbook)``: the tables (default: all) as an Excel workbook."""
+        with self._open(project_id, version) as (project, v, ws):
+            data = ws.export_xlsx(tables)
+        suffix = "" if version is None else f"-v{v.number}"
+        return f"{slug(project.name)}{suffix}.xlsx", data
+
+    def export(
+        self,
+        project_id: str,
+        version: int | None = None,
+        format: str = "epm",
+        tables: list[str] | None = None,
+    ) -> tuple[str, bytes, str]:
+        """``(filename, data, media type)`` of a download in ``format``: epm or xlsx."""
+        if format == "epm":
+            return (*self.export_epm(project_id, version), EPM_TYPE)
+        if format == "xlsx":
+            return (*self.export_xlsx(project_id, version, tables), XLSX_TYPE)
+        raise EpmError("invalid_argument", "format is 'epm' or 'xlsx'")
+
     # -- reading the model -----------------------------------------------------------------
 
     def state(self, project_id: str, version: int | None = None) -> dict[str, Any]:
@@ -424,8 +449,8 @@ class Projects:
         direction: str = "upstream",
         depth: int | None = None,
     ) -> Any:
-        if direction not in ("upstream", "downstream"):
-            raise EpmError("invalid_argument", "direction is 'upstream' or 'downstream'")
+        if direction not in ("upstream", "downstream", "both"):
+            raise EpmError("invalid_argument", "direction is 'upstream', 'downstream' or 'both'")
         with self._open(project_id) as (_, _, ws):
             return clean({"metrics": ws.trace(name, direction, depth)})
 

@@ -6,6 +6,10 @@
     inputs/         source files (authoritative)
     functions.py    optional custom functions (authoritative)
     cache/          optional calculated values, keyed by fingerprint (regenerable)
+
+The model file may have another name: without a ``model.json``, the one ``*.json`` file at
+the top level that holds a valid model is used, and is written back under its own name. A
+model can also be read from a single JSON file, which holds no inputs or functions.
 """
 
 from __future__ import annotations
@@ -18,9 +22,10 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from ..errors import EpmError
-from ..model import Model, dump_model, load_model
+from ..model import Model, dump_model
 
 EXTENSION = ".epm"
+MODEL_FILE = "model.json"
 MAX_ENTRIES = 10_000
 MAX_TOTAL_BYTES = 2 * 1024**3
 _SKIP_NAMES = {".DS_Store", "__pycache__"}
@@ -32,6 +37,7 @@ class Package:
     inputs: dict[str, bytes] = field(default_factory=dict)  # "inputs/..." → bytes
     functions: str | None = None
     cache: dict[str, bytes] = field(default_factory=dict)  # "cache/..." → bytes
+    model_file: str = MODEL_FILE  # what the model's file is called in the package
 
 
 def _safe_name(name: str) -> str:
@@ -41,14 +47,44 @@ def _safe_name(name: str) -> str:
     return str(p)
 
 
+def _parse_model(data: bytes) -> Model:
+    """Parse a model file; raises ``ValueError`` if it is not one."""
+    # utf-8-sig: editors on Windows put a byte-order mark in front of JSON
+    return Model.model_validate_json(data.decode("utf-8-sig"))
+
+
+def _find_model(pkg_files: dict[str, bytes]) -> tuple[str, Model]:
+    """The package's model file: ``model.json``, else the one top-level JSON model."""
+    if MODEL_FILE in pkg_files:
+        try:
+            return MODEL_FILE, _parse_model(pkg_files[MODEL_FILE])
+        except ValueError as e:
+            raise EpmError("invalid_model", f"{MODEL_FILE} is invalid: {e}") from None
+    found: list[tuple[str, Model]] = []
+    invalid: dict[str, ValueError] = {}
+    for name in sorted(n for n in pkg_files if "/" not in n and n.lower().endswith(".json")):
+        try:
+            found.append((name, _parse_model(pkg_files[name])))
+        except ValueError as e:
+            invalid[name] = e
+    if len(found) == 1:
+        return found[0]
+    if found:
+        names = ", ".join(name for name, _ in found)
+        raise EpmError(
+            "invalid_package",
+            f"the package has several model files ({names}); keep one, or name it {MODEL_FILE}",
+        )
+    if len(invalid) == 1:
+        [(name, error)] = invalid.items()
+        raise EpmError("invalid_model", f"{name} is invalid: {error}") from None
+    hint = f" (none of {', '.join(invalid)} is a valid model)" if invalid else ""
+    raise EpmError("invalid_package", f"the package has no {MODEL_FILE}{hint}")
+
+
 def _route(pkg_files: dict[str, bytes]) -> Package:
-    if "model.json" not in pkg_files:
-        raise EpmError("invalid_package", "the package has no model.json")
-    try:
-        model = load_model(pkg_files["model.json"].decode("utf-8"))
-    except ValueError as e:
-        raise EpmError("invalid_model", f"model.json is invalid: {e}") from None
-    pkg = Package(model)
+    model_file, model = _find_model(pkg_files)
+    pkg = Package(model, model_file=model_file)
     for name, data in pkg_files.items():
         if name.startswith("inputs/"):
             pkg.inputs[name] = data
@@ -60,7 +96,7 @@ def _route(pkg_files: dict[str, bytes]) -> Package:
 
 
 def read_package(path: str | Path) -> Package:
-    """Read a ``.epm`` archive, or a directory with the same layout."""
+    """Read a ``.epm`` archive, a directory with the same layout, or a single model file."""
     path = Path(path)
     if path.is_dir():
         files = {}
@@ -71,12 +107,32 @@ def read_package(path: str | Path) -> Package:
         return _route(files)
     if not path.exists():
         raise EpmError("missing_file", f"'{path}' does not exist")
-    return _route(_unzip(path, f"'{path}'"))
+    if zipfile.is_zipfile(path):
+        return _route(_unzip(path, f"'{path}'"))
+    return _single_model(path.read_bytes(), f"'{path}'")
 
 
 def read_package_bytes(data: bytes) -> Package:
-    """Read a ``.epm`` archive held in memory."""
-    return _route(_unzip(io.BytesIO(data), "the data"))
+    """Read a ``.epm`` archive, or a single model file, held in memory."""
+    if zipfile.is_zipfile(io.BytesIO(data)):
+        return _route(_unzip(io.BytesIO(data), "the data"))
+    return _single_model(data, "the data")
+
+
+def is_model_file(path: str | Path) -> bool:
+    """Whether ``path`` is a single model file rather than an archive or a directory."""
+    path = Path(path)
+    return path.is_file() and not zipfile.is_zipfile(path)
+
+
+def _single_model(data: bytes, what: str) -> Package:
+    """A package of just a model, from the JSON of one."""
+    if not data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"{"):
+        raise EpmError("invalid_package", f"{what} is not a ZIP archive or a JSON model")
+    try:
+        return Package(_parse_model(data))
+    except ValueError as e:
+        raise EpmError("invalid_model", f"{what} is not a valid model: {e}") from None
 
 
 def _unzip(source, what: str) -> dict[str, bytes]:
@@ -93,7 +149,7 @@ def _unzip(source, what: str) -> dict[str, bytes]:
 
 
 def package_files(pkg: Package, include_cache: bool = True) -> dict[str, bytes]:
-    files = {"model.json": dump_model(pkg.model).encode("utf-8")}
+    files = {pkg.model_file: dump_model(pkg.model).encode("utf-8")}
     if pkg.functions is not None:
         files["functions.py"] = pkg.functions.encode("utf-8")
     files.update(sorted(pkg.inputs.items()))
@@ -112,11 +168,21 @@ def write_package(pkg: Package, path: str | Path, include_cache: bool = True) ->
     if path.is_dir():
         _write_dir(files, path)
         return
+    _replace_file(path, lambda fh: _zip(files, fh))
+
+
+def write_model_file(model: Model, path: str | Path) -> None:
+    """Write a single model file, atomically."""
+    data = dump_model(model).encode("utf-8")
+    _replace_file(Path(path), lambda fh: fh.write(data))
+
+
+def _replace_file(path: Path, write) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as fh:
-            _zip(files, fh)
+            write(fh)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
@@ -169,4 +235,5 @@ def unpack(archive: str | Path, directory: str | Path) -> None:
 
 
 def pack(directory: str | Path, archive: str | Path, include_cache: bool = True) -> None:
+    """Zip a model directory, or a single model file, into an archive."""
     write_package(read_package(directory), archive, include_cache)

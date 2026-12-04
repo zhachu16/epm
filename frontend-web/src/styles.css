@@ -97,6 +97,8 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .tree-row.section > .label { font-weight: 600; font-size: 12px; }
 .tree-row .count { margin-left: auto; color: var(--muted); font-size: 11px; }
 .tree-row .leaf-label { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.tree-row.inert { cursor: default; color: var(--muted); }
+.tree-row.inert:hover { background: none; }
 
 /* tabs */
 .tabbar { display: flex; align-items: stretch; height: 34px; border-bottom: 1px solid var(--border); background: var(--panel-2); overflow-x: auto; flex-shrink: 0; }
@@ -108,7 +110,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 
 /* graph */
 .graph { position: relative; height: 100%; }
-.graph-toolbar { position: absolute; z-index: 5; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.graph-toolbar { position: absolute; z-index: 5; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; pointer-events: none; }
 .graph-toolbar > * { pointer-events: auto; }
 .graph-toolbar input, .graph-toolbar select { height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); box-shadow: var(--shadow); }
 .graph-toolbar .btn { box-shadow: var(--shadow); }
@@ -275,3 +277,46 @@ button.link.muted { color: var(--muted); }
 .action-panel .message { max-height: 180px; overflow: auto; }
 .view-bar { padding: 12px 16px 0; }
 .group-node .group-title { cursor: grab; }
+
+/* a chain of calculation lit up in the graph */
+.metric-node.chain, .collapsed-node.chain { border-color: var(--accent); }
+.metric-node.focus { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
+.metric-node.faded, .collapsed-node.faded { opacity: 0.3; }
+.metric-node.faded.match { opacity: 1; }
+.collapsed-node { transition: opacity 0.15s; }
+.chain-pill { box-shadow: var(--shadow); background: var(--panel); border-color: var(--accent); }
+.chain-pill .icon-btn { padding: 0 2px; line-height: 1; }
+
+/* what a metric is calculated from and used by, one step each way */
+.neighbours { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); }
+.neighbour-row { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: baseline; }
+
+/* the breakdown of a table cell, shown on hover */
+table.grid tbody tr td.calc:hover { background: var(--accent-soft); }
+.breakdown { position: fixed; z-index: 60; width: 340px; max-width: calc(100vw - 16px); border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); font-size: 12px; overflow: hidden; }
+.breakdown .b-head { padding: 10px 12px 8px; }
+.breakdown .b-title { font-weight: 600; font-size: 13px; }
+.breakdown .b-meta { margin-top: 1px; color: var(--muted); font-size: 11px; }
+.breakdown .b-formula { margin-top: 6px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+.breakdown .b-label { margin-right: 6px; font-family: var(--sans); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.breakdown .b-bar { display: flex; justify-content: space-between; gap: 12px; padding: 5px 12px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--panel-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.breakdown .b-lines { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 4px 6px; align-items: baseline; padding: 8px 12px; }
+.breakdown .b-caption { grid-column: 1 / -1; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.breakdown .b-op { color: var(--muted); text-align: center; }
+.breakdown .b-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; text-align: left; }
+.breakdown button.b-name { border: none; background: none; padding: 0; cursor: pointer; color: var(--accent); }
+.breakdown button.b-name:hover { text-decoration: underline; }
+.breakdown .b-lag { margin-left: 6px; font-family: var(--sans); font-size: 10px; color: var(--muted); }
+.breakdown .b-val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.breakdown .b-rule { grid-column: 1 / -1; margin-top: 2px; border-top: 1px solid var(--text); }
+.breakdown .b-total { font-weight: 700; color: var(--text); font-family: var(--sans); }
+.breakdown .b-note { padding: 6px 12px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+
+/* menus */
+.menu { position: relative; display: inline-flex; }
+.menu-list { position: absolute; z-index: 40; top: calc(100% + 4px); right: 0; min-width: 270px; padding: 4px; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.2); }
+.menu-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border-radius: 6px; color: inherit; text-decoration: none; cursor: pointer; font-size: 12px; font-weight: 600; }
+.menu-item:hover { background: var(--panel-2); }
+.menu-item .hint { font-weight: 400; font-size: 11px; color: var(--muted); }
+.menu-item.disabled { cursor: default; color: var(--muted); }
+.menu-item.disabled:hover { background: none; }

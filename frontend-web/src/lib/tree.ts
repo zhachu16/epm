@@ -1,4 +1,4 @@
-import type { AppState, MetricInfo } from "../api/types";
+import type { AppState, MetricInfo, ModelJson } from "../api/types";
 import type { TabKind } from "../store";
 
 export interface TreeNode {
@@ -64,9 +64,8 @@ export function buildTree(state: AppState, query = ""): TreeNode[] {
   const simple = (kind: TabKind, names: string[], badge?: (n: string) => TreeNode["badge"]) =>
     names.filter((n) => matches(query, n)).map((name) => ({ id: `${kind}:${name}`, label: name, kind, name, badge: badge?.(name) }));
 
+  // what a reader looks at first, then what it is built from
   const sections: TreeNode[] = [
-    { id: "inputs", label: "Inputs", children: byFolder("inputs", metricLeaves(true)) },
-    { id: "metrics", label: "Calculations", children: byFolder("metrics", metricLeaves(false)) },
     { id: "tables", label: "Tables", children: simple("table", Object.keys(model.tables ?? {})) },
     { id: "analyses", label: "Analyses", children: simple("analysis", Object.keys(model.analyses ?? {})) },
     {
@@ -78,6 +77,8 @@ export function buildTree(state: AppState, query = ""): TreeNode[] {
         return c.state === "passed" ? "ok" : c.severity === "warning" ? "warning" : "failed";
       }),
     },
+    { id: "inputs", label: "Inputs", children: byFolder("inputs", metricLeaves(true)) },
+    { id: "metrics", label: "Calculations", children: byFolder("metrics", metricLeaves(false)) },
     { id: "functions", label: "Functions", children: simple("function", state.functions.map((f) => f.name)) },
     { id: "sources", label: "Sources", children: simple("source", Object.keys(model.sources ?? {})) },
     { id: "circularities", label: "Circularities", children: simple("circularity", Object.keys(model.circularities ?? {})) },
@@ -90,11 +91,24 @@ export function buildTree(state: AppState, query = ""): TreeNode[] {
           { id: "file:model.json", label: "model.json", kind: "model.json", name: "model.json" },
           { id: "file:functions.py", label: "functions.py", kind: "functions.py", name: "functions.py" },
           { id: "file:settings", label: "settings", kind: "settings", name: "settings" },
+          // input files are listed, not opened: sources read them
+          ...state.files.map((f) => ({ id: `file:${f.name}`, label: f.name, hint: "an input file: sources read it" })),
         ] satisfies TreeNode[]
       ).filter((n) => matches(query, n.label)),
     },
   ];
   return sections.filter((s) => !query || (s.children?.length ?? 0) > 0);
+}
+
+/** Sections that start collapsed: the many metrics stay out of the way until asked for. */
+export const CLOSED_AT_FIRST = ["inputs", "metrics"];
+
+/** What a model opens on: its first table, else its first analysis, else the graph. */
+export function firstView(model: ModelJson): { kind: TabKind; name: string } | null {
+  const table = Object.keys(model.tables ?? {})[0];
+  if (table !== undefined) return { kind: "table", name: table };
+  const analysis = Object.keys(model.analyses ?? {})[0];
+  return analysis !== undefined ? { kind: "analysis", name: analysis } : null;
 }
 
 export function countLeaves(nodes: TreeNode[]): number {

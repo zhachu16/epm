@@ -8,11 +8,30 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..errors import EpmError
+from ..package import EXTENSION, is_model_file, pack
 from .app import create_app, find_frontend
 from .lockfile import base_url, live_session, lock_path, remove_lock, write_lock
 from .session import Session, workspace_snapshot
 
 __all__ = ["Session", "create_app", "find_frontend", "serve", "workspace_snapshot"]
+
+
+def _import_model_file(path: Path, announce: Callable[[str], None]) -> Path:
+    """Make an archive from a single model file, and return the archive to serve.
+
+    The app adds input files and functions to a model, which one JSON file cannot hold.
+    An archive that is already there is never overwritten: it may hold later work.
+    """
+    archive = path.with_suffix(EXTENSION)
+    if archive.exists():
+        raise EpmError(
+            "exists",
+            f"{archive.name} already exists, so {path.name} was not imported again: serve "
+            f"{archive.name}, or remove it first",
+        )
+    pack(path, archive)
+    announce(f"imported {path.name} into {archive.name}; changes are saved there")
+    return archive
 
 
 def serve(
@@ -28,6 +47,8 @@ def serve(
     import uvicorn
 
     path = Path(model).resolve()
+    if is_model_file(path):
+        path = _import_model_file(path, announce)
     existing = live_session(path)
     if existing is not None:
         raise EpmError("already_serving", f"{path.name} is already served at {base_url(existing)}")

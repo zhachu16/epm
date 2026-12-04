@@ -23,6 +23,7 @@ from .formula.analysis import custom_calls
 from .functions import FunctionRuntime, Limits
 from .model import Model, Settings
 from .ops import (
+    COLLECTIONS,
     Batch,
     Change,
     Impact,
@@ -34,8 +35,16 @@ from .ops import (
     impact,
     renames_of,
 )
-from .package import EXTENSION, Package, read_package, write_package
+from .package import (
+    EXTENSION,
+    MODEL_FILE,
+    Package,
+    read_package,
+    write_model_file,
+    write_package,
+)
 from .sources import MemoryFiles
+from .sources.files import check_input_path
 
 Mode = Literal["commit", "dry_run", "propose"]
 
@@ -46,6 +55,9 @@ class HistoryEntry:
     label: str
     ops: list[Op]
     inverse: list[Op]
+    # how each kind of object was listed before the batch: the inverse puts back what was
+    # deleted, but at the end of its list
+    order: dict[str, list[str]] = field(default_factory=dict)
     at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
@@ -122,6 +134,7 @@ class Workspace:
         self.inputs: dict[str, bytes] = dict(inputs or {})
         self.functions = functions
         self.path = Path(path) if path is not None else None
+        self.model_file = MODEL_FILE  # the model's file name inside the package
         self.cache = ValueCache()
         self._engine: Engine | None = None
         self.version = 0  # bumped on every change to definitions or inputs
@@ -133,9 +146,10 @@ class Workspace:
 
     @classmethod
     def open(cls, path: str | Path) -> Workspace:
-        """Open a ``.epm`` archive or an unpacked model directory."""
+        """Open a ``.epm`` archive, an unpacked model directory, or a single model file."""
         pkg = read_package(path)
         ws = cls(pkg.model, pkg.inputs, pkg.functions, path)
+        ws.model_file = pkg.model_file
         if pkg.cache:
             ws.cache.load(pkg.cache, ws._axis_indexes())
         return ws
@@ -145,23 +159,48 @@ class Workspace:
         return cls(Model(settings=Settings(name=name)), path=path)
 
     def save(self, path: str | Path | None = None, include_cache: bool = True) -> Path:
-        """Save to ``path`` (default: where it was opened). Cache holds only current values."""
+        """Save to ``path`` (default: where it was opened). Cache holds only current values.
+
+        A path ending in ``.json`` is a single model file, which has room for the model
+        only: saving there fails once the workspace has input files or functions.
+        """
         target = Path(path) if path is not None else self.path
         if target is None:
             raise EpmError("no_path", "the workspace has no path; pass one to save()")
+        if not target.is_dir() and target.suffix.lower() == ".json":
+            if self.inputs or self.functions:
+                raise EpmError(
+                    "invalid_path",
+                    f"'{target.name}' is a single model file and cannot hold input files or "
+                    f"functions; pack it first: fm pack {target.name} {target.stem}{EXTENSION}",
+                )
+            write_model_file(self.model, target)
+            self.path = target
+            return target
         if not target.is_dir() and target.suffix != EXTENSION:
             raise EpmError("invalid_path", f"model archives use the '{EXTENSION}' extension")
         cache = {}
         if include_cache:
             engine = self.engine
             cache = self.cache.dump([k for k in engine.step_keys if k in self.cache])
-        write_package(Package(self.model, self.inputs, self.functions, cache), target)
+        package = Package(self.model, self.inputs, self.functions, cache, self.model_file)
+        write_package(package, target)
         self.path = target
         return target
 
+    def export_xlsx(self, tables: Iterable[str] | None = None) -> bytes:
+        """An Excel workbook of the tables (default: all), with their calculated values."""
+        from .export import export_xlsx, table_metrics
+
+        names = None if tables is None else list(tables)
+        result = self.run(outputs=table_metrics(self.engine, names), checks=False)
+        return export_xlsx(self.engine, result, names)
+
     def set_input(self, path: str, data: bytes) -> None:
-        if not path.startswith("inputs/"):
-            raise EpmError("invalid_path", "input files live under 'inputs/'")
+        try:
+            check_input_path(path)
+        except ValueError as e:
+            raise EpmError("invalid_path", str(e)) from None
         self.inputs[path] = data
         self.invalidate()
 
@@ -288,7 +327,8 @@ class Workspace:
         result.ok = True
         if mode == "commit":
             self._set_state(new_state, new_engine)
-            entry = HistoryEntry(_new_id(), result.label or "", list(batch.ops), inverse)
+            order = {c: list(old_state.model.get(c, {})) for c, _ in COLLECTIONS.values()}
+            entry = HistoryEntry(_new_id(), result.label or "", list(batch.ops), inverse, order)
             self.history.append(entry)
             self.redo_stack.clear()
             result.id, result.committed = entry.id, True
@@ -297,20 +337,27 @@ class Workspace:
             self.pending[result.id] = PendingBatch(result.id, batch, result)
         return result
 
-    def _replay(self, ops: list[Op]) -> None:
+    def _replay(self, ops: list[Op], order: Mapping[str, list[str]] | None = None) -> None:
         state, _, errors = apply_ops(self.state(), ops)
         if errors:
             raise EpmError(
                 "history_conflict",
                 "cannot replay history: " + "; ".join(e.message for e in errors),
             )
+        for collection, names in (order or {}).items():
+            items = state.model.get(collection)
+            if items:
+                rank = {name: i for i, name in enumerate(names)}
+                state.model[collection] = dict(
+                    sorted(items.items(), key=lambda item: rank.get(item[0], len(rank)))
+                )
         self._set_state(state)
 
     def undo(self) -> HistoryEntry:
         if not self.history:
             raise EpmError("nothing_to_undo", "there is nothing to undo")
         entry = self.history[-1]
-        self._replay(entry.inverse)
+        self._replay(entry.inverse, entry.order)
         self.history.pop()
         self.redo_stack.append(entry)
         return entry

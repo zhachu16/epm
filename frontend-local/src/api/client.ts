@@ -25,11 +25,13 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
+  const headers: Record<string, string> = { "X-EPM-Token": token };
+  if (raw === undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json", "X-EPM-Token": token },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers,
+    body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
@@ -40,6 +42,14 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export type Mode = "commit" | "dry_run" | "propose";
+
+/** What a download holds: the whole model (``epm``), or its tables as a workbook (``xlsx``). */
+export interface ExportOptions {
+  format?: "epm" | "xlsx";
+  table?: string; // one table of the workbook, instead of all of them
+}
+
+const enc = encodeURIComponent;
 
 export const api = {
   state: () => call<AppState>("GET", "/api/state"),
@@ -58,6 +68,11 @@ export const api = {
     call<SweepResult>("POST", "/api/sweep", { inputs, outputs, mode, overrides }),
   runAnalysis: (name: string) => call<AnalysisResult>("POST", `/api/analyses/${encodeURIComponent(name)}/run`),
   sourcePreview: (name: string) => call<SourcePreview>("GET", `/api/sources/${encodeURIComponent(name)}/preview`),
+  /** Add or replace an input file; it is kept under ``inputs/`` in the model's package. */
+  uploadFile: (name: string, data: Blob) => call<BatchResult>("PUT", `/api/files/${enc(name)}`, undefined, data),
+  // a link cannot send the token header, so a download carries it in its address
+  exportUrl: ({ format = "epm", table }: ExportOptions = {}) =>
+    `/api/export?format=${format}${table === undefined ? "" : `&table=${enc(table)}`}&token=${enc(token)}`,
 };
 
 export function socketUrl(path: string): string {

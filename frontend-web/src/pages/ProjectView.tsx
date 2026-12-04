@@ -10,6 +10,7 @@ import { Inspector } from "../components/Inspector";
 import { TopBar } from "../components/TopBar";
 import { setFormulaContext } from "../lib/monaco";
 import { onLinkClick } from "../lib/router";
+import { firstView } from "../lib/tree";
 import { hasUnsavedEdits, useStore } from "../store";
 
 /** How often to look for versions saved elsewhere (an agent over MCP, another tab). */
@@ -23,6 +24,11 @@ export function ProjectView({ id, version }: { id: string; version?: number }) {
   useEffect(() => {
     reset();
   }, [id, reset]);
+
+  // after the reset above: a newly opened project shows its first table or analysis
+  useEffect(() => {
+    if (state && state.project.id === id) useStore.getState().start(firstView(state.model));
+  }, [state, id]);
 
   useEffect(() => {
     if (!state) return;

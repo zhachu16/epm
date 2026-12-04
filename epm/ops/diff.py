@@ -12,7 +12,8 @@ def ops_from_model(state: State, new: dict[str, Any]) -> list[Op]:
     """Operations that turn ``state.model`` into ``new``.
 
     Creates and updates come first and deletes last, so a delete only fails when the
-    edited model itself still references the object. Renames show up as delete + create.
+    edited model itself still references the object: what is deleted together may refer to
+    each other. Renames show up as delete + create.
     """
     old = state.model
     ops: list[Op] = []

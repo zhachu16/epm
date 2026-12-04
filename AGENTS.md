@@ -8,11 +8,12 @@ Notes for agents and people changing this repository. To *use* epm to build mode
 | Path | What |
 | --- | --- |
 | `epm/formula/` | Formula language: parser (Python `ast` → IR), shape and unit inference, built-ins, the whole-series compiler (`compiler.py`) and the period-by-period one for recurrences (`point.py`). |
-| `epm/engine/` | Planner (dependency components → steps), evaluation, fingerprints and the value cache. |
+| `epm/engine/` | Planner (dependency components → steps), evaluation, fingerprints and the value cache. `graph.py` is the dependency graph; `relations.py` classifies each metric as an input, plain arithmetic or something more. |
 | `epm/ops/` | Edit operations, atomic batches, renames, previews. Every change to a model goes through here. |
 | `epm/workspace.py` | One open model: engine, cache, undo history, pending proposals. |
 | `epm/functions/` | Custom functions: static discovery, and the sandboxed worker process. |
 | `epm/sources/`, `epm/package/`, `epm/analysis/` | CSV/XLSX mapping, `.epm` archives, sweeps and analyses. |
+| `epm/export/` | Excel export: each table as a sheet, with plain arithmetic written as formulas on numbers. |
 | `epm/cli/`, `epm/server/` | `fm` (Typer) and `fm serve` (FastAPI); the CLI forwards to a running server. |
 | `frontend-local/` | The local app's UI, served by `fm serve`. A standalone Vite + React app with its own `package.json`. |
 | `service/` | The cloud service: project records in SQLite, files in R2, an HTTP API and an MCP endpoint over `epm`. `service/service.py` runs it. |

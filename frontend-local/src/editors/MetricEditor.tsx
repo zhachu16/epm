@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { AppState, MetricDef } from "../api/types";
+import { MetricLink } from "../components/MetricLink";
 import { ValuesTable } from "../components/ValuesTable";
-import { useStore } from "../store";
 import { ActionBar, errorsOf, RenameDelete, useDraft, useUpsert } from "./common";
 import { FormulaInput } from "./FormulaInput";
 
@@ -94,7 +94,6 @@ export function MetricEditor({ state, name }: { state: AppState; name: string })
   const { draft: form, setDraft: setForm, dirty, revert, expectSave } = useDraft(source);
   const [errors, setErrors] = useState<string[]>([]);
   const upsert = useUpsert("metric", name);
-  const open = useStore((s) => s.open);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   const axes = Object.keys(state.model.axes ?? {});
@@ -256,18 +255,33 @@ export function MetricEditor({ state, name }: { state: AppState; name: string })
             {info.status?.message && <span className="muted">{info.status.message}</span>}
           </div>
           <div className="card-body" style={{ overflowX: "auto" }}>
-            <ValuesTable state={state} rows={[{ key: name, label: name, unit: info.unit, value: info.value }]} />
+            <ValuesTable state={state} rows={[{ key: name, label: name, metric: name, unit: info.unit, value: info.value }]} />
           </div>
-          {info.used_by.length > 0 && (
-            <div className="card-body">
-              <span className="muted">Used by </span>
-              <span className="links" style={{ display: "inline-flex" }}>
-                {info.used_by.map((u) => (
-                  <span key={u} className="link" onClick={() => open("metric", u)}>
-                    {u}
+          {/* one step each way: what the formula reads, and what reads this metric */}
+          {(info.formula !== null || info.used_by.length > 0) && (
+            <div className="card-body neighbours">
+              {info.formula !== null && (
+                <div className="neighbour-row" data-testid="calculated-from">
+                  <span className="muted">Calculated from</span>
+                  <span className="links">
+                    {Object.keys(info.deps).length ? (
+                      Object.entries(info.deps).map(([dep, lag]) => <MetricLink key={dep} name={dep} lag={lag} />)
+                    ) : (
+                      <span className="muted">no other metric</span>
+                    )}
                   </span>
-                ))}
-              </span>
+                </div>
+              )}
+              {info.used_by.length > 0 && (
+                <div className="neighbour-row" data-testid="used-by">
+                  <span className="muted">Used by</span>
+                  <span className="links">
+                    {info.used_by.map((u) => (
+                      <MetricLink key={u} name={u} />
+                    ))}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>

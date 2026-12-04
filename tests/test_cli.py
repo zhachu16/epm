@@ -61,6 +61,15 @@ def test_build_and_run_a_model(model):
 
     data, _ = fmj("show", "ebitda")
     assert data["data"]["depends_on"] == ["revenue", "margin"] and data["data"]["axis"] == "fy"
+    assert data["data"]["relation"] == {
+        "kind": "arithmetic",
+        "terms": [{"op": "*", "metric": "revenue"}, {"op": "*", "metric": "margin"}],
+    }
+    assert fmj("show", "growth")[0]["data"]["relation"] == {"kind": "input"}
+    revenue = fmj("show", "revenue")[0]["data"]["relation"]
+    assert (revenue["kind"], revenue["reason"]) == ("complex", "function")
+    assert "relation: complex (uses prev())" in fm("show", "revenue").output
+    assert "relation: arithmetic" in fm("show", "ebitda").output
 
     data, _ = fmj("list", "metrics")
     assert [r["name"] for r in data["data"]] == ["growth", "revenue", "margin", "ebitda"]
@@ -71,6 +80,11 @@ def test_build_and_run_a_model(model):
     assert [m["name"] for m in data["data"]["metrics"]] == ["revenue", "margin", "growth"]
     data, _ = fmj("trace", "growth", "--downstream", "--depth", "1")
     assert [m["name"] for m in data["data"]["metrics"]] == ["revenue"]
+    # every chain through revenue: what it is calculated from, then what reads it
+    data, _ = fmj("trace", "revenue", "--both")
+    assert data["data"]["direction"] == "both"
+    assert [m["name"] for m in data["data"]["metrics"]] == ["growth", "ebitda"]
+    assert "upstream and downstream of revenue" in fm("trace", "revenue", "--both").output
 
 
 def test_sweep_rename_delete_and_errors(model):

@@ -76,8 +76,16 @@ export function VersionsPanel({ state }: { state: AppState }) {
               )}
             </>
           )}
-          <a className="btn small" href={api.exportUrl(v.number)} title="Download this version as .epm">
+          <a className="btn small" href={api.exportUrl({ version: v.number })} title="Download this version as an .epm archive">
             .epm
+          </a>
+          <a
+            className="btn small"
+            href={api.exportUrl({ version: v.number, format: "xlsx" })}
+            title="Download this version's tables as an Excel workbook"
+            data-testid={`xlsx-${v.number}`}
+          >
+            .xlsx
           </a>
         </div>
       ))}

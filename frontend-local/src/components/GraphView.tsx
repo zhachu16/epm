@@ -15,12 +15,17 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, MetricInfo } from "../api/types";
 import { formatNumber, headline } from "../lib/format";
-import { buildGraph, groupNodeId, neighbourhood, structureKey } from "../lib/graph";
+import { buildGraph, chainHighlight, groupNodeId, neighbourhood, structureKey } from "../lib/graph";
 import { type Layout, layoutGraph } from "../lib/layout";
 import { useStore } from "../store";
 
-type MetricData = { name: string; info: MetricInfo; selected: boolean; dim: boolean; match: boolean };
-type GroupData = { group: string; count: number };
+// `focus` is the clicked metric, `chain` everything on a chain of calculation through it,
+// and `faded` everything else while a chain is lit.
+type Lit = { chain: boolean; faded: boolean };
+type MetricData = { name: string; info: MetricInfo; selected: boolean; dim: boolean; match: boolean; focus: boolean } & Lit;
+type GroupData = { group: string; count: number } & Partial<Lit>;
+
+const litClass = (data: Partial<Lit>) => `${data.chain ? "chain" : ""} ${data.faded ? "faded" : ""}`;
 type MetricNode = Node<MetricData, "metric">;
 type GroupNode = Node<GroupData, "metricGroup" | "collapsed">;
 
@@ -36,7 +41,7 @@ function MetricNodeView({ data }: NodeProps<MetricNode>) {
   const state = info.status?.state;
   return (
     <div
-      className={`metric-node ${kind} ${data.selected ? "selected" : ""} ${data.dim ? "dim" : ""} ${data.match ? "match" : ""}`}
+      className={`metric-node ${kind} ${data.selected ? "selected" : ""} ${data.dim ? "dim" : ""} ${data.match ? "match" : ""} ${data.focus ? "focus" : ""} ${litClass(data)}`}
       data-testid={`node-${name}`}
     >
       <Handle type="target" position={Position.Left} />
@@ -77,7 +82,7 @@ function GroupNodeView({ data }: NodeProps<GroupNode>) {
 function CollapsedNodeView({ data }: NodeProps<GroupNode>) {
   const toggle = useStore((s) => s.toggleGroup);
   return (
-    <div className="collapsed-node" onDoubleClick={() => toggle(data.group)} data-testid={`group-${data.group}`}>
+    <div className={`collapsed-node ${litClass(data)}`} onDoubleClick={() => toggle(data.group)} data-testid={`group-${data.group}`}>
       <Handle type="target" position={Position.Left} />
       <div className="group-title">
         <button className="icon-btn" onClick={() => toggle(data.group)} title="Expand group">
@@ -115,7 +120,7 @@ export function GraphView({ state }: { state: AppState }) {
 }
 
 function GraphCanvas({ state }: { state: AppState }) {
-  const { collapsed, setCollapsed, selected, open, positions, moveNodes, resetLayout } = useStore();
+  const { collapsed, setCollapsed, selected, select, open, positions, moveNodes, resetLayout, highlighted, setHighlighted } = useStore();
   const initialised = useRef(false);
   if (!initialised.current) {
     initialised.current = true;
@@ -139,6 +144,9 @@ function GraphCanvas({ state }: { state: AppState }) {
   );
   const model = useMemo(() => buildGraph(state.metrics, collapsed, only), [state.metrics, collapsed, only]);
   const key = structureKey(model);
+  // a metric that was renamed or deleted since it was clicked lights nothing up
+  const lit = highlighted !== null && state.metrics[highlighted] ? highlighted : null;
+  const highlight = useMemo(() => (lit ? chainHighlight(state.metrics, lit, collapsed, only) : null), [state.metrics, lit, collapsed, only]);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,7 +196,8 @@ function GraphCanvas({ state }: { state: AppState }) {
       if (!box) continue;
       const position = positions[id] ?? { x: box.x, y: box.y };
       if (g.collapsed) {
-        out.push({ id, type: "collapsed", position, data: { group: g.id, count: g.members.length } });
+        const chain = highlight?.nodes.has(id) ?? false;
+        out.push({ id, type: "collapsed", position, data: { group: g.id, count: g.members.length, chain, faded: highlight !== null && !chain } });
         continue;
       }
       out.push({
@@ -214,12 +223,15 @@ function GraphCanvas({ state }: { state: AppState }) {
             selected: selected?.kind === "metric" && selected.name === name,
             dim: matches !== null && !matches.has(name),
             match: matches !== null && matches.has(name),
+            focus: name === lit,
+            chain: highlight?.nodes.has(name) ?? false,
+            faded: highlight !== null && !highlight.nodes.has(name),
           },
         });
       }
     }
     return out;
-  }, [layout, model, state.metrics, selected, matches, positions]);
+  }, [layout, model, state.metrics, selected, matches, positions, lit, highlight]);
 
   // Nodes are laid out automatically; dragging one moves it until the page is reloaded or the
   // layout is reset. A metric may leave its group's box; the group's title moves the group.
@@ -234,7 +246,7 @@ function GraphCanvas({ state }: { state: AppState }) {
   const edges = useMemo<Edge[]>(
     () =>
       model.edges.map((e) => {
-        const touches = selected?.kind === "metric" && (e.source === selected.name || e.target === selected.name);
+        const onChain = highlight?.edges.has(e.id) ?? false;
         return {
           id: e.id,
           source: e.source,
@@ -246,13 +258,14 @@ function GraphCanvas({ state }: { state: AppState }) {
           markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
           style: {
             strokeDasharray: e.lagged ? "6 4" : e.whole ? "2 3" : undefined,
-            stroke: touches ? "var(--accent)" : undefined,
-            strokeWidth: touches ? 2 : 1,
+            stroke: onChain ? "var(--accent)" : undefined,
+            strokeWidth: onChain ? 2 : 1,
+            opacity: highlight && !onChain ? 0.18 : 1,
           },
           data: { lagged: e.lagged, whole: e.whole },
         };
       }),
-    [model.edges, selected],
+    [model.edges, highlight],
   );
 
   const point = (event: React.MouseEvent) => {
@@ -323,6 +336,14 @@ function GraphCanvas({ state }: { state: AppState }) {
           </svg>
           whole series
         </span>
+        {lit && (
+          <span className="pill chain-pill" title="Click an empty part of the graph to clear it" data-testid="chain-pill">
+            chain of <span className="mono">{lit}</span>
+            <button className="icon-btn" onClick={() => setHighlighted(null)} title="Clear the highlight" data-testid="clear-chain">
+              ×
+            </button>
+          </span>
+        )}
       </div>
       <ReactFlow
         nodes={nodes}
@@ -334,8 +355,16 @@ function GraphCanvas({ state }: { state: AppState }) {
         onNodesChange={onNodesChange}
         onlyRenderVisibleElements
         onNodeClick={(_, node) => {
-          if (node.type === "metric") open("metric", node.id);
+          if (node.type !== "metric") return;
+          // the first click lights up every chain through the metric; a second opens it
+          if (node.id === lit) {
+            open("metric", node.id);
+          } else {
+            setHighlighted(node.id);
+            select({ kind: "metric", name: node.id });
+          }
         }}
+        onPaneClick={() => setHighlighted(null)}
         onNodeMouseEnter={(event, node) => {
           if (node.type === "metric") setHover({ name: node.id, ...point(event) });
         }}
@@ -371,6 +400,9 @@ function GraphCanvas({ state }: { state: AppState }) {
             {" · "}
             {formatNumber(headline(hovered.value).value, hovered.unit)}
           </div>
+          {!hover.edge && (
+            <div className="t-meta">{hover.name === lit ? "Click again to open it" : "Click to highlight what it is calculated from and what uses it"}</div>
+          )}
         </div>
       )}
     </div>

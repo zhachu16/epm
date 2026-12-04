@@ -55,8 +55,9 @@ function and diagnostic.
   circularity is updated. Don't delete and recreate.
 - **Rename the model:** `rename_project(project_id, name=...)`. The project's name is the
   model's name (`settings.name`); changing either renames both and saves a version.
-- **Delete:** `trace` the object `downstream` first. A delete fails while anything uses
-  it, which is a safeguard, not something to work around.
+- **Delete:** `trace` the object `downstream` first. A delete fails while anything left
+  in the model uses it, which is a safeguard, not something to work around. To remove an
+  object along with what uses it, delete them in one batch.
 - **Keep the model's style:** its units, folder names and naming pattern.
 - **Checks:** fix the model, not the check. Loosen a tolerance only if that is the actual
   fix, and say so.
@@ -79,6 +80,16 @@ function and diagnostic.
 - `rollback(project_id, version)` restores any version from `list_versions`.
 - Both save the restored state as a new version, so they can be undone too. Use them when
   the user asks, or to reverse your own committed mistake, and say what you did.
+
+## Exports
+
+- `export_project(project_id)` returns a download URL for the whole project as an `.epm`
+  archive; `version` picks an earlier version.
+- `export_project(project_id, format="xlsx")` returns one for its tables as an Excel
+  workbook, one sheet per table. A metric that is plain arithmetic is written as a formula
+  on the numbers behind it, such as `=(2+3)-1.5`; one that calls a function, or belongs to
+  a recurrence or a circularity, as its calculated number. `show` says which a metric is,
+  under `relation`.
 
 ## Examples on a copy of the sample LBO
 

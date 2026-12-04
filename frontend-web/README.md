@@ -5,6 +5,10 @@ the model editor from the local app (explorer, dependency graph, editors, analys
 inspector), and panels for versions, input files and saved outputs. It talks to the epm
 service (`service/` in the repository root) over `/api/projects/...`.
 
+A project opens on its first table, with the graph one tab over. **Export** downloads
+the project as an `.epm` archive or its tables as an Excel workbook, and **Upload…**
+adds a data file, a functions script or a model's JSON file to the open project.
+
 It's a standalone Vite + React + TypeScript app, separate from `frontend-local/`, and is
 hosted on Vercel. `VITE_API_URL` points it at the service; without it, it calls `/api` on
 its own origin.
@@ -12,8 +16,8 @@ its own origin.
 - **Saving.** Every saved change is a new version of the project; there is no separate save
   step. `model.json` and `functions.py` save themselves after a pause in typing. The top
   bar shows whether everything is saved.
-- **Versions.** The Versions panel shows every version; view one read-only, download it,
-  or restore it (which saves it again as the newest version).
+- **Versions.** The Versions panel shows every version; view one read-only, download it
+  (`.epm` or `.xlsx`), or restore it (which saves it again as the newest version).
 - **Changes elsewhere.** The app checks for versions saved elsewhere (an agent over MCP,
   another window) every few seconds and loads them, unless an editor has unsaved edits.
 - **The example** is read-only; "Make an editable copy" duplicates it.

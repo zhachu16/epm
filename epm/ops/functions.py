@@ -114,9 +114,6 @@ def apply_function(state: State, op: Op) -> list[Op]:
         return [Op(op="update", kind="function", name=name, set={"code": old_code})]
 
     if action == "delete":
-        users = refs.references_to(state, "function", name)
-        if users:
-            raise OpFailure("in_use", f"function '{name}' is still used by {', '.join(users)}")
         state.functions = _tidy("\n".join([*lines[:start], *lines[end:]]))
         return [Op(op="create", kind="function", name=name, definition={"code": old_code})]
 

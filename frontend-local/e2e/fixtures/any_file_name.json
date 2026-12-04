@@ -1,0 +1,17 @@
+{
+  "settings": { "name": "Budget", "currency": "USD", "default_axis": "fy", "key_outputs": ["profit"] },
+  "axes": { "fy": { "values": [2024, 2025, 2026], "historical": [2024] } },
+  "metrics": {
+    "price": { "unit": "USD", "folder": "Assumptions", "value": 12 },
+    "volume_growth": { "unit": "%", "folder": "Assumptions", "value": 0.1 },
+    "cost_ratio": { "unit": "%", "folder": "Assumptions", "value": 0.6 },
+    "volume": { "folder": "Budget", "formula": "prev(volume, init=100) * (1 + volume_growth)" },
+    "revenue": { "unit": "USD", "folder": "Budget", "formula": "price * volume" },
+    "costs": { "unit": "USD", "folder": "Budget", "formula": "revenue * cost_ratio" },
+    "profit": { "unit": "USD", "folder": "Budget", "formula": "revenue - costs" }
+  },
+  "tables": {
+    "budget": { "rows": [{ "metric": "revenue" }, { "metric": "costs" }, { "metric": "profit", "style": "total" }] }
+  },
+  "checks": { "profit_is_positive": { "expr": "profit > 0" } }
+}

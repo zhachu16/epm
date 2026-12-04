@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { errorText, projects } from "../api/client";
+import { errorText, projects, viewedVersion } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { AppState } from "../api/types";
 import { plural } from "../lib/format";
 import { navigate, onLinkClick, projectPath } from "../lib/router";
 import { hasUnsavedEdits, useStore } from "../store";
+import { ExportMenu } from "./ExportMenu";
+import { UploadButton } from "./UploadButton";
 
 export function TopBar({ state }: { state: AppState }) {
-  const { setBottom, log } = useStore();
+  const { setBottom, log, readOnly } = useStore();
   const refresh = useRefresh();
   const project = state.project;
   const checks = Object.values(state.checks);
@@ -15,6 +17,8 @@ export function TopBar({ state }: { state: AppState }) {
   const errors = state.diagnostics.filter((d) => d.severity === "error").length;
   const warnings = state.diagnostics.filter((d) => d.severity === "warning").length;
   const [copied, setCopied] = useState(false);
+  const version = viewedVersion(state);
+  const tables = Object.keys(state.model.tables ?? {}).length;
 
   const rename = async () => {
     const name = window.prompt("Project name:", project.name)?.trim();
@@ -101,9 +105,24 @@ export function TopBar({ state }: { state: AppState }) {
       <button className="btn small" onClick={share} title="Copy a link to this project" data-testid="share">
         {copied ? "Link copied" : "Copy link"}
       </button>
-      <a className="btn small" href={projects.exportUrl(project.id)} title="Download the project as an .epm archive" data-testid="export">
-        Export .epm
-      </a>
+      {!readOnly && <UploadButton state={state} />}
+      <ExportMenu
+        items={[
+          {
+            id: "xlsx",
+            label: "Excel workbook (.xlsx)",
+            hint: "The tables, one sheet each; plain arithmetic as formulas",
+            href: projects.exportUrl(project.id, { version, format: "xlsx" }),
+            unavailable: tables ? undefined : "Add a table first: each table becomes a sheet",
+          },
+          {
+            id: "epm",
+            label: "Project archive (.epm)",
+            hint: "The whole model: definitions, input files and functions",
+            href: projects.exportUrl(project.id, { version }),
+          },
+        ]}
+      />
       <a className="btn small" href="/docs" onClick={onLinkClick("/docs")}>
         Docs
       </a>
