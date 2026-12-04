@@ -17,6 +17,7 @@ formula. Units are inferred alongside shapes, and mixing them is reported.
 from __future__ import annotations
 
 import difflib
+import functools
 import hashlib
 import json
 import math
@@ -53,6 +54,7 @@ from ..sources import DirectoryFiles, FileProvider, SourceError, SourceLoader
 from .cache import StepEntry, ValueCache
 from .graph import DependencyGraph, Lag
 from .planner import Step, plan
+from .relations import Relation, classify
 from .results import CheckResult, MetricStatus, RunResult, SolverStats
 
 Override = float | int | Mapping[Any, float | None] | pd.Series
@@ -688,13 +690,33 @@ class Engine:
         unit = self.metrics[name].unit
         return unit if isinstance(unit, str) else None
 
+    @functools.cached_property
+    def relations(self) -> dict[str, Relation]:
+        """How each metric is calculated: an input, plain arithmetic, or something more."""
+        return classify(self)
+
+    def computed_at(self, name: str, position: int | None = None) -> bool:
+        """Whether a metric's value at an axis position comes from its formula.
+
+        It does not in historical periods filled by ``history``, nor before a forecast-only
+        metric starts. ``position`` is ignored for a scalar.
+        """
+        cm = self.metrics[name]
+        if cm.kind != "formula":
+            return False
+        if position is None or not isinstance(cm.shape, str):
+            return True
+        return self._computes_at(cm, position, self.axes[cm.shape])
+
     def trace(self, name: str, direction: str = "upstream", depth: int | None = None) -> list[str]:
         self._require(name)
         if direction == "upstream":
             return self.graph.upstream(name, depth)
         if direction == "downstream":
             return self.graph.downstream(name, depth)
-        raise EpmError("invalid_argument", "direction must be 'upstream' or 'downstream'")
+        if direction == "both":
+            return self.graph.chain(name, depth)
+        raise EpmError("invalid_argument", "direction must be 'upstream', 'downstream' or 'both'")
 
     def _require(self, name: str) -> None:
         if name not in self.metrics:

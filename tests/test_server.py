@@ -71,6 +71,20 @@ def test_state_snapshot(client):
         b for b in state["builtins"] if b["name"] == "prev"
     ).items()
     assert state["functions"][0]["name"] == "amortization_schedule"
+    assert state["metrics"]["tax_rate"]["relation"] == {"kind": "input"}
+    assert state["metrics"]["ebit"]["relation"] == {
+        "kind": "arithmetic",
+        "terms": [
+            {"op": "+", "metric": "ebitda"},
+            {"op": "-", "metric": "depreciation_amortization"},
+        ],
+    }
+    assert state["metrics"]["revenue"]["relation"] == {
+        "kind": "complex",
+        "reason": "function",
+        "detail": "uses prev()",
+    }
+    assert tlb["relation"]["reason"] == "circular"
 
 
 def test_batches_history_and_persistence(client, model):
@@ -198,6 +212,58 @@ def test_events_and_terminal(client, session):
         bad.receive_json()
 
 
+def test_a_cancelled_events_socket_raises_the_cancellation_it_was_given(session):
+    """Whoever cancels the handler (a server shutting down, the test client closing a socket)
+    recognises its own CancelledError, also while the handler winds up after a disconnect."""
+    import asyncio
+
+    app = create_app(session, allowed_hosts={"testserver"})
+    scope = {
+        "type": "websocket",
+        "path": "/api/events",
+        "raw_path": b"/api/events",
+        "root_path": "",
+        "scheme": "ws",
+        "query_string": f"token={session.token}".encode(),
+        "headers": [(b"host", b"testserver")],
+        "subprotocols": [],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 80),
+    }
+
+    async def cancelled_after(steps: int) -> tuple | None:
+        inbox: asyncio.Queue = asyncio.Queue()
+        sent: list[dict] = []
+
+        async def send(message: dict) -> None:
+            sent.append(message)
+
+        handler = asyncio.create_task(app(scope, inbox.get, send))
+        await inbox.put({"type": "websocket.connect"})
+        for _ in range(1000):  # until it has accepted the socket and said hello
+            if len(sent) >= 2:
+                break
+            await asyncio.sleep(0)
+        assert [m["type"] for m in sent] == ["websocket.accept", "websocket.send"]
+        await inbox.put({"type": "websocket.disconnect", "code": 1000})
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        if not handler.cancel("mine"):
+            return None  # it had finished
+        try:
+            await handler
+        except asyncio.CancelledError as e:
+            return e.args
+        return None
+
+    async def at_every_step() -> list[tuple | None]:
+        return [await cancelled_after(steps) for steps in range(12)]
+
+    outcomes = asyncio.run(at_every_step())
+    assert ("mine",) in outcomes and None in outcomes  # cancelled early, and too late
+    assert set(outcomes) == {("mine",), None}, outcomes
+
+
 def test_outside_edits_are_reloaded(session, model):
     other = Workspace.open(model)
     other.apply([{"op": "update", "kind": "metric", "name": "tax_rate", "set": {"value": 0.22}}])
@@ -207,6 +273,132 @@ def test_outside_edits_are_reloaded(session, model):
     assert session.ws.model.metrics["tax_rate"].value == 0.22
     assert session.ws.history == []
     assert not session.check_disk()  # nothing new
+
+
+def test_export_and_upload(client, model):
+    import io
+    import zipfile
+
+    import openpyxl
+
+    workbook = client.get("/api/export?format=xlsx")
+    assert workbook.status_code == 200
+    assert workbook.headers["content-type"].endswith("spreadsheetml.sheet")
+    assert "lbo.xlsx" in workbook.headers["content-disposition"]
+    sheets = openpyxl.load_workbook(io.BytesIO(workbook.content))
+    assert sheets.sheetnames[:2] == ["sources_and_uses", "income_statement"]
+    assert sheets["income_statement"]["C7"].value == "=820-492"  # gross profit, 2022
+    one = client.get("/api/export?format=xlsx&table=returns&table=cash_flow")
+    assert openpyxl.load_workbook(io.BytesIO(one.content)).sheetnames == ["returns", "cash_flow"]
+
+    archive = client.get("/api/export")
+    assert archive.headers["content-type"] == "application/zip"
+    assert "lbo.epm" in archive.headers["content-disposition"]
+    names = zipfile.ZipFile(io.BytesIO(archive.content)).namelist()
+    assert names[:2] == ["model.json", "functions.py"] and not any("cache/" in n for n in names)
+
+    bad = client.get("/api/export?format=pdf")
+    assert bad.status_code == 400 and bad.json()["errors"][0]["code"] == "invalid_argument"
+    missing = client.get("/api/export?format=xlsx&table=nope")
+    assert missing.status_code == 400 and missing.json()["errors"][0]["code"] == "not_found"
+
+    # an uploaded file goes into the package through a batch, so it can be undone
+    uploaded = client.put("/api/files/budget.csv", content=b"item,2025\ncapex,12\n").json()
+    assert uploaded["committed"] and uploaded["label"] == "upload inputs/budget.csv"
+    assert (model / "inputs" / "budget.csv").read_bytes() == b"item,2025\ncapex,12\n"
+    files = [f["name"] for f in client.get("/api/state").json()["files"]]
+    assert "inputs/budget.csv" in files
+    client.post("/api/undo")
+    assert not (model / "inputs" / "budget.csv").exists()
+
+    # a path that names no file is refused, and the session carries on saving
+    for path in ("", "sub/", "%20"):
+        nameless = client.put(f"/api/files/{path}", content=b"x").json()
+        assert not nameless["ok"] and nameless["errors"][0]["code"] == "invalid_name", path
+    assert client.put("/api/files/sub/later.csv", content=b"x").json()["committed"]
+    assert (model / "inputs" / "sub" / "later.csv").read_bytes() == b"x"
+    client.post("/api/undo")
+
+
+def test_uploads_are_added_to_an_archive(model, tmp_path):
+    """Data files, the functions script and a model's JSON all end up in the .epm file."""
+    import zipfile
+
+    from epm.package import pack
+
+    archive = tmp_path / "deal.epm"
+    pack(model, archive)
+    session = Session(archive)
+    try:
+        app = create_app(session, allowed_hosts={"testserver"})
+        with TestClient(app, base_url="http://127.0.0.1") as c:
+            c.headers["X-EPM-Token"] = session.token
+            assert c.put("/api/files/budget.csv", content=b"item,2025\ncapex,12\n").json()["ok"]
+            # a download link cannot send the header, so it carries the token instead
+            c.headers.pop("X-EPM-Token")
+            assert c.get("/api/export?format=xlsx").status_code == 401
+            link = c.get(f"/api/export?format=epm&token={session.token}")
+            assert link.status_code == 200 and "deal.epm" in link.headers["content-disposition"]
+            c.headers["X-EPM-Token"] = session.token
+
+            code = (
+                model / "functions.py"
+            ).read_text() + "\n\n@function\ndef twice(x):\n    return x * 2\n"
+            assert c.put("/api/functions", json={"code": code}).json()["committed"]
+            definitions = c.get("/api/state").json()["model"]
+            definitions["metrics"]["tax_rate"]["value"] = 0.31
+            assert c.put("/api/model", json={"model": definitions}).json()["committed"]
+    finally:
+        session.close(save_cache=False)
+
+    with zipfile.ZipFile(archive) as z:
+        names = z.namelist()
+        assert z.read("inputs/budget.csv") == b"item,2025\ncapex,12\n"
+        assert b"def twice(x)" in z.read("functions.py")
+        assert json.loads(z.read("model.json"))["metrics"]["tax_rate"]["value"] == 0.31
+    assert "inputs/historicals.xlsx" in names  # what was there stays
+    assert Workspace.open(archive).run(outputs=["equity_irr"]).ok
+
+
+def test_a_single_model_file_is_imported_into_an_archive(model, tmp_path):
+    from epm import EpmError
+    from epm.server import _import_model_file
+
+    source = tmp_path / "any_name.json"
+    source.write_text((model / "model.json").read_text())
+    said: list[str] = []
+    archive = _import_model_file(source, said.append)
+    assert archive == tmp_path / "any_name.epm" and "imported any_name.json" in said[0]
+    session = Session(archive)
+    try:
+        assert session.ws.model.settings.name == "Project Atlas LBO"
+        session.mutate(lambda ws: ws.set_input("inputs/new.csv", b"a,b\n"))
+    finally:
+        session.close(save_cache=False)
+    assert Workspace.open(archive).inputs == {"inputs/new.csv": b"a,b\n"}
+    assert source.read_text() == (model / "model.json").read_text()  # the file is left alone
+    with pytest.raises(EpmError, match="any_name.epm already exists") as e:
+        _import_model_file(source, said.append)
+    assert e.value.code == "exists"
+
+
+def test_a_directory_with_its_model_under_another_name(model):
+    (model / "model.json").rename(model / "atlas.json")
+    session = Session(model)
+    try:
+        edit = [{"op": "update", "kind": "metric", "name": "tax_rate", "set": {"value": 0.3}}]
+        session.mutate(lambda ws: ws.apply(edit))
+        assert not (model / "model.json").exists()
+        assert json.loads((model / "atlas.json").read_text())["metrics"]["tax_rate"]["value"] == 0.3
+        # an edit to that file from outside is noticed
+        other = Workspace.open(model)
+        other.apply([{**edit[0], "set": {"value": 0.2}}])
+        time.sleep(0.01)
+        other.save()
+        assert session.check_disk()
+        assert session.ws.model.metrics["tax_rate"].value == 0.2
+    finally:
+        session.close(save_cache=False)
 
 
 # -- CLI forwarding against a real server --------------------------------------------------
@@ -254,6 +446,7 @@ def test_cli_commands_run_in_the_session(model):
         assert on_disk(model).model.metrics["tax_rate"].value == 0.25
         assert forward([*argv, "metric", "--help"]) is None  # help is local
         assert forward([*argv, "pack", str(model), "x.epm"]) is None
+        assert forward([*argv, "export", "x.xlsx"]) is None  # writes where it is typed
     assert live_session(model) is None
     assert not lock_path(model).exists()
 

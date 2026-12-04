@@ -7,7 +7,7 @@ The hosted epm is two deployments fed by two branches of this repository:
 | `main` | Everything. All changes are made here. | — |
 | `web-backend` | `epm/`, `service/`, `examples/`, docs | You, with Docker on a server |
 | `web-frontend` | `frontend-web/`, docs | Vercel |
-| `local-app` | `epm/`, `frontend-local/`, `examples/`, `tests/`, `benchmarks/`, docs | Nobody: it is the local app (`fm`, `fm serve`) on its own |
+| `local-app` | `epm/`, `frontend-local/`, `examples/`, `tests/`, `benchmarks/`, `packaging/`, docs | Nobody: it is the local app (`fm`, `fm serve`) on its own; its `v*` tags release `epm.exe` |
 
 The three branches are generated from `main` by `scripts/split-branches.sh`. The
 **Deployment branches** workflow runs it after CI passes on `main`, so a push to `main`
@@ -170,6 +170,34 @@ It reads the `projects`, `versions` and `outputs` tables, writes them to `epm.db
 confirms that every file they refer to is in the bucket. The files stay where they are, so
 use the same bucket as before. Then start the service, check your projects, and retire the
 Supabase project and its keys.
+
+## The Windows program
+
+`epm.exe` is the local app in one Windows program
+([`packaging/windows/`](../packaging/windows/README.md)). The **Windows program** workflow
+(`.github/workflows/windows-exe.yml`) builds and checks it on every push to `main` and
+`local-app`, and when run by hand, and keeps it as the run's artifact. A tag `v*` releases
+it: the workflow creates the GitHub release `epm vX.Y.Z` if there is none, and attaches
+`epm.exe` and `epm.exe.sha256`.
+
+To release, bump `version` in `pyproject.toml` on `main`, let it deploy, and tag the
+`local-app` commit it made:
+
+```text
+git fetch origin local-app
+git tag v0.2.0 origin/local-app
+git push origin v0.2.0
+```
+
+Then write the release's notes on GitHub. Two limits of the generated branch matter here:
+
+- The **Deployment branches** workflow pushes with the workflow's own token, and GitHub
+  doesn't let that token create or change a file under `.github/workflows/`. When
+  `windows-exe.yml` changes on `main`, that deployment fails until you push the new
+  `local-app` yourself: `scripts/split-branches.sh main`, with your own credentials.
+- Pushes made with that token start no workflows, so a deployed `local-app` commit is built
+  only when it is tagged or the workflow is run by hand. The build on `main` checks the
+  same source.
 
 ## Day to day
 

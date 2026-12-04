@@ -98,6 +98,8 @@ interface Store {
   editorActions: EditorActions | null;
   jsonView: Record<string, boolean>; // tabs showing their definition as JSON
   graphInitialised: boolean; // the overview default has been applied once
+  highlighted: string | null; // the metric whose chains of calculation are lit up in the graph
+  started: boolean; // the tab a model opens on has been chosen
   connected: boolean;
   open: (kind: TabKind, name: string) => void;
   close: (id: string) => void;
@@ -110,6 +112,9 @@ interface Store {
   setCollapsed: (groups: string[]) => void;
   moveNodes: (positions: Record<string, Point>) => void;
   resetLayout: () => void;
+  setHighlighted: (metric: string | null) => void;
+  start: (first: Selection | null) => void;
+  reopen: (has: (kind: TabKind, name: string) => boolean, first: Selection | null) => void;
   setEditorActions: (actions: EditorActions | null) => void;
   setJsonView: (id: string, json: boolean) => void;
   setConnected: (connected: boolean) => void;
@@ -137,6 +142,8 @@ export const useStore = create<Store>((set) => ({
   editorActions: null,
   jsonView: {},
   graphInitialised: false,
+  highlighted: null,
+  started: false,
   connected: false,
   open: (kind, name) =>
     set((s) => {
@@ -167,6 +174,32 @@ export const useStore = create<Store>((set) => ({
   setCollapsed: (collapsed) => set({ collapsed }),
   moveNodes: (positions) => set((s) => ({ positions: { ...s.positions, ...positions } })),
   resetLayout: () => set({ positions: {} }),
+  setHighlighted: (highlighted) => set({ highlighted }),
+  // Once per opened model: show `first` (its first table or analysis) as a tab. The graph
+  // stays one click away, and nothing changes if tabs are already open.
+  start: (first) =>
+    set((s) => {
+      if (s.started) return s;
+      if (!first || s.tabs.length) return { started: true };
+      const id = tabId(first.kind, first.name);
+      return { started: true, tabs: [{ id, ...first }], active: id, selected: first };
+    }),
+  // After a model's definitions are replaced wholesale. A tab on an object that is gone
+  // would read as a new, unsaved one, so it closes; if that closes them all, the model
+  // opens the way it does at first.
+  reopen: (has, first) =>
+    set((s) => {
+      const tabs = s.tabs.filter((t) => has(t.kind, t.name));
+      const highlighted = s.highlighted !== null && has("metric", s.highlighted) ? s.highlighted : null;
+      if (tabs.length === s.tabs.length) return { highlighted };
+      if (!tabs.length && first) {
+        const id = tabId(first.kind, first.name);
+        return { tabs: [{ id, ...first }], active: id, selected: first, highlighted };
+      }
+      const active = s.active !== null && !tabs.some((t) => t.id === s.active) ? (tabs.at(-1)?.id ?? null) : s.active;
+      const selected = s.selected && !has(s.selected.kind, s.selected.name) ? null : s.selected;
+      return { tabs, active, selected, highlighted, ...follow(tabs, active) };
+    }),
   // Editors report their actions on every render. Only a change the panel shows updates the
   // store; otherwise the fresh handlers replace the old ones in place, without re-rendering
   // anything (which would re-render the editor, which would report again).
@@ -188,6 +221,7 @@ export const useStore = create<Store>((set) => ({
         tabs: s.tabs.map((t) => (t.id === fromId ? { id: toId, kind, name: to } : t)),
         active: s.active === fromId ? toId : s.active,
         selected: s.selected?.kind === kind && s.selected.name === from ? { kind, name: to } : s.selected,
+        highlighted: kind === "metric" && s.highlighted === from ? to : s.highlighted,
       };
     }),
 }));

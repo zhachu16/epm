@@ -19,7 +19,7 @@ import typer
 from ..errors import EpmError
 from ..formula.builtins import BUILTINS
 from ..model import Model, Settings
-from ..package import EXTENSION, pack, unpack
+from ..package import EXTENSION, folder_models, pack, package_root, unpack
 from ..workspace import BatchResult, Workspace
 from .output import Output, number, table, values_table
 
@@ -65,16 +65,19 @@ class State:
 
 def find_model(path: Path | None) -> Path:
     if path is not None:
-        return path
+        # a folder's model JSON stands for the folder, so that every way of naming one
+        # model finds the same session
+        return package_root(path)
     cwd = Path.cwd()
-    if (cwd / "model.json").is_file():
+    if len(folder_models(cwd)) == 1:
         return cwd
     found = sorted(cwd.glob(f"*{EXTENSION}"))
     if len(found) == 1:
         return found[0]
     if not found:
         raise EpmError(
-            "no_model", f"no model here: pass -m PATH, or run next to one {EXTENSION} file"
+            "no_model",
+            f"no model here: pass -m PATH, or run in a model's folder or beside one {EXTENSION}",
         )
     raise EpmError(
         "ambiguous_model", f"several models here ({', '.join(f.name for f in found)}); pass -m"
@@ -86,7 +89,12 @@ def main(
     ctx: typer.Context,
     model: Annotated[
         Path | None,
-        typer.Option("--model", "-m", envvar="EPM_MODEL", help=f"A {EXTENSION} file or directory."),
+        typer.Option(
+            "--model",
+            "-m",
+            envvar="EPM_MODEL",
+            help=f"A {EXTENSION} file, a model directory, or a model JSON file.",
+        ),
     ] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Print a JSON envelope.")] = False,
 ) -> None:
@@ -389,6 +397,7 @@ def show(
             "value": run.values.get(name),
             "depends_on": engine.trace(name, "upstream", 1),
             "used_by": engine.trace(name, "downstream", 1),
+            "relation": engine.relations[name].to_dict(),
             "fingerprint": engine.fingerprints.get(name),
         }
         source = m.formula or (
@@ -407,6 +416,12 @@ def show(
         )
         lines.append(f"  depends on: {', '.join(data['depends_on']) or '—'}")
         lines.append(f"  used by: {', '.join(data['used_by']) or '—'}")
+        relation = engine.relations[name]
+        if relation.kind != "input":
+            lines.append(
+                "  relation: "
+                + (f"complex ({relation.detail})" if relation.detail else relation.kind)
+            )
         if name in run.values:
             lines.append("")
             lines.append(values_table({name: run.values[name]}, {name: data["unit"]}))
@@ -534,16 +549,20 @@ def trace(
     ctx: typer.Context,
     name: str,
     upstream: Annotated[bool, typer.Option("--upstream/--downstream", help="Direction.")] = True,
+    both: Annotated[
+        bool, typer.Option("--both", help="Both directions: every chain through the metric.")
+    ] = False,
     depth: Annotated[int | None, typer.Option(help="Levels to follow (default: all).")] = None,
 ) -> None:
-    """List what a metric depends on, or what depends on it."""
+    """List what a metric depends on, what depends on it, or both."""
     state: State = ctx.obj
     ws = state.workspace()
-    direction = "upstream" if upstream else "downstream"
+    direction = "both" if both else "upstream" if upstream else "downstream"
     names = ws.trace(name, direction, depth)
     rows = [{"name": n, "formula": ws.model.metrics[n].formula} for n in names]
+    heading = "upstream and downstream" if both else direction
     text = table(
-        [[r["name"], r["formula"] or ""] for r in rows], [f"{direction} of {name}", "formula"]
+        [[r["name"], r["formula"] or ""] for r in rows], [f"{heading} of {name}", "formula"]
     )
     state.out.emit({"metric": name, "direction": direction, "metrics": rows}, text)
 
@@ -620,10 +639,38 @@ def init(
     state.out.emit({"path": str(path)}, f"created {path}")
 
 
+@app.command("export")
+@command
+def export(
+    ctx: typer.Context,
+    path: Annotated[Path, typer.Argument(help="The workbook to write, e.g. model.xlsx.")],
+    table: Annotated[
+        list[str] | None, typer.Option("--table", "-t", help="Only this table (repeatable).")
+    ] = None,
+) -> None:
+    """Export the tables to an Excel workbook, one sheet per table.
+
+    Cells of plain arithmetic become formulas on the numbers behind them; all others are
+    values.
+    """
+    state: State = ctx.obj
+    if path.suffix.lower() != ".xlsx":
+        raise EpmError("invalid_path", "an Excel workbook needs a path ending in .xlsx")
+    ws = state.workspace()
+    data = ws.export_xlsx(table or None)
+    path.write_bytes(data)
+    tables = table or list(ws.model.tables)
+    plural = "" if len(tables) == 1 else "s"
+    state.out.emit(
+        {"path": str(path), "tables": tables, "bytes": len(data)},
+        f"exported {len(tables)} table{plural} to {path}",
+    )
+
+
 @app.command("pack")
 @command
 def pack_cmd(ctx: typer.Context, directory: Path, archive: Path) -> None:
-    """Zip a model directory into an archive."""
+    """Zip a model directory, or a single model JSON file, into an archive."""
     pack(directory, archive)
     ctx.obj.out.emit({"path": str(archive)}, f"wrote {archive}")
 

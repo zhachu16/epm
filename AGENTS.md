@@ -8,13 +8,15 @@ Notes for agents and people changing this repository. To *use* epm to build mode
 | Path | What |
 | --- | --- |
 | `epm/formula/` | Formula language: parser (Python `ast` → IR), shape and unit inference, built-ins, the whole-series compiler (`compiler.py`) and the period-by-period one for recurrences (`point.py`). |
-| `epm/engine/` | Planner (dependency components → steps), evaluation, fingerprints and the value cache. |
+| `epm/engine/` | Planner (dependency components → steps), evaluation, fingerprints and the value cache. `graph.py` is the dependency graph; `relations.py` classifies each metric as an input, plain arithmetic or something more. |
 | `epm/ops/` | Edit operations, atomic batches, renames, previews. Every change to a model goes through here. |
 | `epm/workspace.py` | One open model: engine, cache, undo history, pending proposals. |
 | `epm/functions/` | Custom functions: static discovery, and the sandboxed worker process. |
 | `epm/sources/`, `epm/package/`, `epm/analysis/` | CSV/XLSX mapping, `.epm` archives, sweeps and analyses. |
+| `epm/export/` | Excel export: each table as a sheet, with plain arithmetic written as formulas on numbers. |
 | `epm/cli/`, `epm/server/` | `fm` (Typer) and `fm serve` (FastAPI); the CLI forwards to a running server. |
 | `frontend-local/` | The local app's UI, served by `fm serve`. A standalone Vite + React app with its own `package.json`. |
+| `epm/desktop.py`, `packaging/windows/` | `epm.exe`: the local app, its UI and the example in one Windows program (PyInstaller), built and checked by `.github/workflows/windows-exe.yml` and released from `local-app` tags. |
 | `service/` | The cloud service: project records in SQLite, files in R2, an HTTP API and an MCP endpoint over `epm`. `service/service.py` runs it. |
 | `frontend-web/` | The cloud web app, hosted on Vercel. A standalone Vite + React app, separate from `frontend-local`. |
 | `examples/lbo/` | The sample LBO, checked by golden tests against an independent calculation. |
@@ -52,8 +54,14 @@ cd frontend-web && npm ci && npm run typecheck && npm test && npm run build
 cd frontend-web && EPM_PYTHON=$(which python) npm run e2e
 ```
 
-CI runs all of these. The end-to-end tests need the built UI and a Chromium for Playwright
-(`npx playwright install chromium`).
+```bash
+pyinstaller --clean --noconfirm packaging/windows/epm.spec && python packaging/windows/check_exe.py dist/epm
+```
+
+CI runs all of these; the last one, which builds and checks the single-file program, runs
+on Windows in `.github/workflows/windows-exe.yml`, from the locked dependencies in
+[`packaging/windows/`](packaging/windows/README.md). The end-to-end tests need the built UI
+and a Chromium for Playwright (`npx playwright install chromium`).
 
 ## Conventions
 
@@ -89,11 +97,20 @@ CI runs all of these. The end-to-end tests need the built UI and a Chromium for 
 - **Change `main`, not the deployment branches.** `local-app`, `web-frontend` and
   `web-backend` are rebuilt from `main` after CI passes; edits made on them are overwritten.
   Their READMEs are `scripts/branch-readmes/<branch>.md`; the local-app one is tested like
-  `README.md`.
+  `README.md`. `local-app` also carries `packaging/` and `windows-exe.yml`, and releases of
+  `epm.exe` are `v*` tags on it (see [deployment](docs/deployment.md#the-windows-program)).
 - **No secrets in the repository.** It is public. Credentials and the access token are
   environment variables read by `service/config.py`; everything that isn't secret is in
   `service/deployment.py`.
 - **One name per project.** A project's name and its model's `settings.name` are kept
   equal: creating, copying, importing and renaming a project write it into the model, and a
   batch or restore that changes `settings.name` renames the project.
+- **Frozen and on Windows.** `epm.exe` is epm frozen by PyInstaller: `sys.executable` is the
+  program itself (the function worker starts as `epm.exe --epm-function-worker`), bundled
+  files are under `sys._MEIPASS`, and pyarrow is left out (the value cache then keeps series
+  in memory only). Don't use POSIX-only calls (`select` on pipes, `os.kill(pid, 0)`,
+  `resource`) without a Windows path. A module imported only by name at run time needs a
+  `hiddenimports` entry in `packaging/windows/epm.spec`; `check_exe.py` catches what's missed.
+  A new runtime dependency in `pyproject.toml` also goes in `packaging/windows/requirements.in`,
+  locked again with hashes: the program is built with `--no-deps` from that lock.
 - **Style.** Ruff with a line length of 100. Comments explain why, not what.
