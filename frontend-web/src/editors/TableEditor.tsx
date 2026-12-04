@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { api, viewedVersion } from "../api/client";
 import type { AppState, TableDef, TableRow } from "../api/types";
 import { ValuesTable, type ValueRow } from "../components/ValuesTable";
 import { useStore } from "../store";
@@ -53,6 +54,16 @@ export function TableEditor({ state, name }: { state: AppState; name: string }) 
         <h1>{name}</h1>
         {!definition && <span className="pill">new</span>}
         <div className="actions">
+          {definition && (
+            <a
+              className="btn small"
+              href={api.exportUrl({ format: "xlsx", table: name, version: viewedVersion(state) })}
+              title="Download this table, as saved, as an Excel workbook"
+              data-testid="export-table"
+            >
+              Export to Excel
+            </a>
+          )}
           <RenameDelete kind="table" tabKind="table" name={name} exists={Boolean(definition)} />
         </div>
       </div>

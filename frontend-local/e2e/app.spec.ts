@@ -4,9 +4,46 @@ import { expect, type Page, test } from "@playwright/test";
 // the model as it found it.
 test.describe.configure({ mode: "serial" });
 
+/** A model with tables opens on the first of them. */
 async function openApp(page: Page) {
   await page.goto("/");
-  await expect(page.locator('[data-testid="graph"] .react-flow__node').first()).toBeVisible();
+  await expect(page.getByTestId("table-editor")).toBeVisible();
+}
+
+async function openGraph(page: Page) {
+  await page.getByTestId("tab-graph").click();
+  const node = page.locator('[data-testid="graph"] .react-flow__node').first();
+  await expect(node).toBeVisible();
+  // the graph zooms to fit once it is laid out: wait until it has stopped moving
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const box = JSON.stringify(await node.boundingBox());
+        const still = box === last;
+        last = box;
+        return still;
+      },
+      { intervals: [200] },
+    )
+    .toBe(true);
+}
+
+/** A point of the graph's canvas with no node or edge on it. */
+async function blankPoint(page: Page) {
+  const point = await page.evaluate(() => {
+    const pane = document.querySelector('[data-testid="graph"] .react-flow__pane')!;
+    const box = pane.getBoundingClientRect();
+    for (let fx = 0.95; fx > 0; fx -= 0.1) {
+      for (let fy = 0.95; fy > 0; fy -= 0.1) {
+        const [x, y] = [box.left + box.width * fx, box.top + box.height * fy];
+        if (document.elementFromPoint(x, y) === pane) return { x, y };
+      }
+    }
+    return null;
+  });
+  expect(point).not.toBeNull();
+  return point!;
 }
 
 async function openFromExplorer(page: Page, id: string, search?: string) {
@@ -21,10 +58,28 @@ async function typeInEditor(page: Page, testId: string, text: string) {
   await page.keyboard.type(text);
 }
 
-test("opens on the dependency graph with checks passing", async ({ page }) => {
+test("opens on the first table with checks passing, and the graph one tab over", async ({ page }) => {
   await openApp(page);
+  await expect(page.getByTestId("tab-table:sources_and_uses")).toHaveClass(/active/);
   await expect(page.getByTestId("checks-pill")).toHaveText("4 checks passing");
   await expect(page.getByTestId("problems-pill")).toHaveText("0 errors · 0 warnings");
+
+  const sections = await page
+    .locator('[data-testid^="explorer-section-"]')
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-testid")!.replace("explorer-section-", "")));
+  expect(sections.slice(0, 5)).toEqual(["tables", "analyses", "checks", "inputs", "metrics"]);
+  // tables, analyses and checks start open; inputs and calculations start closed
+  await expect(page.getByTestId("explorer-table:income_statement")).toBeVisible();
+  await expect(page.getByTestId("explorer-analysis:entry_exit_irr")).toBeVisible();
+  await expect(page.getByTestId("explorer-check:sources_equal_uses")).toBeVisible();
+  await expect(page.getByTestId("explorer-metric:tax_rate")).toBeHidden();
+  await expect(page.getByTestId("explorer-metric:ebit")).toBeHidden();
+  await page.getByTestId("explorer-section-metrics").click();
+  await expect(page.getByTestId("explorer-metric:ebit")).toBeVisible();
+
+  await openGraph(page);
+  await expect(page.getByTestId("tab-graph")).toHaveClass(/active/);
+  await expect(page.getByTestId("tab-table:sources_and_uses")).toBeVisible();
 });
 
 test("edits an input with a preview of its effect, then undoes it", async ({ page }) => {
@@ -182,6 +237,7 @@ test("edits a definition as JSON and saves it with the keyboard", async ({ page,
 
 test("drags graph nodes, and resets the layout", async ({ page }) => {
   await openApp(page);
+  await openGraph(page);
   await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
   const node = page.locator('[data-testid="graph"] .react-flow__node').first();
   // where the layout puts it, in graph coordinates, whatever the zoom and pan
@@ -198,4 +254,147 @@ test("drags graph nodes, and resets the layout", async ({ page }) => {
   await page.getByTestId("reset-layout").click();
   await expect.poll(() => node.evaluate((el) => (el as HTMLElement).style.transform)).toBe(laidOut);
   await expect(page.getByTestId("reset-layout")).toBeDisabled();
+});
+
+test("links a calculated metric to what it is calculated from and to what uses it", async ({ page }) => {
+  await openApp(page);
+  await openFromExplorer(page, "metric:cogs", "cogs");
+  // one step each way: cogs reads revenue, which reads revenue_growth, and that is not listed
+  const from = page.getByTestId("calculated-from");
+  await expect(from).toHaveText(/^Calculated from\s*revenue\s*gross_margin$/);
+  await expect(page.getByTestId("used-by")).toHaveText(/^Used by\s*gross_profit\s*inventory\s*payables$/);
+
+  await from.getByText("revenue", { exact: true }).click();
+  await expect(page.getByTestId("tab-metric:revenue")).toHaveClass(/active/);
+  await expect(page.getByTestId("calculated-from")).toContainText("revenue_growth");
+  await expect(page.getByTestId("used-by")).toContainText("cogs");
+
+  // an input is calculated from nothing, so it only says what uses it
+  await openFromExplorer(page, "metric:tax_rate", "tax_rate");
+  await expect(page.getByTestId("used-by")).toContainText("taxes");
+  await expect(page.getByTestId("calculated-from")).toBeHidden();
+});
+
+test("breaks a calculated value down when its cell is hovered", async ({ page }) => {
+  await openApp(page);
+  await openFromExplorer(page, "table:income_statement");
+  const cell = (metric: string, column: number) =>
+    page.locator('[data-testid="table-editor"] table.grid tbody tr').filter({ hasText: metric }).first().locator("td").nth(column);
+  const card = page.getByTestId("breakdown");
+
+  await cell("gross_profit", 4).hover(); // 2025, the first forecast year
+  await expect(card).toContainText("revenue - cogs");
+  await expect(card.locator(".b-lines")).toHaveText(/revenue\s*1,080\.0\s*−\s*cogs\s*626\.40\s*=\s*gross_profit\s*453\.60/);
+  await expect(card).toContainText("Plain arithmetic: exported to Excel as a formula.");
+
+  // a recurrence is not arithmetic on the same period, so it lists what it read instead
+  await cell("revenue", 4).hover();
+  await expect(card).toContainText("previous period");
+  await expect(card).toContainText("Exported to Excel as a number: uses prev().");
+  // history is read from a source, whatever the formula says
+  await cell("revenue", 1).hover();
+  await expect(card).toContainText("A reported value");
+
+  // the lines of a card open the metrics they name
+  await cell("gross_profit", 4).hover();
+  await expect(card).toContainText("revenue - cogs");
+  await card.getByRole("button", { name: "cogs" }).click();
+  await expect(page.getByTestId("tab-metric:cogs")).toHaveClass(/active/);
+  await expect(card).toBeHidden();
+});
+
+test("highlights the chain through a metric in the graph, and opens it on a second click", async ({ page }) => {
+  await openApp(page);
+  await openGraph(page);
+  await page.getByTestId("group-income_statement").dblclick(); // expand one folder; the rest stay collapsed
+  const node = page.getByTestId("node-ebit");
+  await expect(node).toBeVisible();
+
+  await node.click();
+  await expect(page.getByTestId("chain-pill")).toContainText("ebit");
+  await expect(page.getByTestId("tab-graph")).toHaveClass(/active/); // highlighted, not opened
+  await expect(node).toHaveClass(/focus/);
+  // the whole chain, not just the neighbours: revenue is three steps up, net_income three down
+  await expect(page.getByTestId("node-revenue")).toHaveClass(/chain/);
+  await expect(page.getByTestId("node-ebitda")).toHaveClass(/chain/);
+  await expect(page.getByTestId("node-net_income")).toHaveClass(/chain/);
+  // a collapsed folder that holds part of the chain lights up without opening
+  await expect(page.getByTestId("group-cash_flow")).toHaveClass(/chain/);
+  await expect(page.getByTestId("group-cash_flow")).toBeVisible();
+  await expect(page.locator('[data-testid="graph"] .faded').first()).toBeVisible();
+
+  // a click on the empty canvas clears it
+  const blank = await blankPoint(page);
+  await page.mouse.click(blank.x, blank.y);
+  await expect(page.getByTestId("chain-pill")).toBeHidden();
+  await expect(page.locator('[data-testid="graph"] .chain')).toHaveCount(0);
+  await expect(page.locator('[data-testid="graph"] .faded')).toHaveCount(0);
+
+  // the second click on a highlighted metric opens it, and the highlight is kept
+  await node.click();
+  await expect(page.getByTestId("chain-pill")).toContainText("ebit");
+  await node.click();
+  await expect(page.getByTestId("tab-metric:ebit")).toHaveClass(/active/);
+  await expect(page.getByTestId("metric-editor")).toBeVisible();
+  await page.getByTestId("tab-graph").click();
+  await expect(page.getByTestId("node-ebit")).toHaveClass(/focus/);
+  await page.getByTestId("clear-chain").click();
+  await expect(page.getByTestId("chain-pill")).toBeHidden();
+});
+
+test("exports the tables to Excel, or the whole model as an archive", async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId("export").click();
+  let download = page.waitForEvent("download");
+  await page.getByTestId("export-xlsx").click();
+  expect((await download).suggestedFilename()).toBe("lbo.xlsx");
+  await expect(page.getByTestId("export-xlsx")).toBeHidden(); // the menu closes
+
+  await page.getByTestId("export").click();
+  download = page.waitForEvent("download");
+  await page.getByTestId("export-epm").click();
+  expect((await download).suggestedFilename()).toBe("lbo.epm");
+
+  // one table on its own
+  await expect(page.getByTestId("export-table")).toHaveAttribute("href", /format=xlsx&table=sources_and_uses/);
+  download = page.waitForEvent("download");
+  await page.getByTestId("export-table").click();
+  expect((await download).suggestedFilename()).toBe("lbo.xlsx");
+});
+
+test("adds a data file, a model's JSON and a functions script, each of which can be undone", async ({ page }) => {
+  await openApp(page);
+  const upload = page.getByTestId("upload-any");
+
+  await upload.setInputFiles("e2e/fixtures/budget.csv");
+  await expect(page.getByTestId("explorer-file:inputs/budget.csv")).toBeVisible();
+  await expect(page.getByTestId("undo")).toHaveAttribute("title", "upload inputs/budget.csv");
+
+  // a model's JSON replaces the definitions, name included; files and functions stay
+  page.once("dialog", (dialog) => dialog.accept());
+  await upload.setInputFiles("e2e/fixtures/any_file_name.json");
+  await expect(page.getByTestId("explorer-table:budget")).toBeVisible();
+  await expect(page.getByTestId("explorer-table:income_statement")).toBeHidden();
+  await expect(page.locator(".topbar .title")).toHaveText("Budget");
+  await expect(page.getByTestId("explorer-function:amortization_schedule")).toBeVisible();
+  // the tab of a table that is gone closes, and the new definitions open on their first table
+  await expect(page.getByTestId("tab-table:sources_and_uses")).toBeHidden();
+  await expect(page.getByTestId("tab-table:budget")).toHaveClass(/active/);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await upload.setInputFiles("e2e/fixtures/schedules.py");
+  await expect(page.getByTestId("explorer-function:twice")).toBeVisible();
+  await expect(page.getByTestId("explorer-function:amortization_schedule")).toBeHidden();
+  await expect(page.getByTestId("problems-pill")).toHaveText("0 errors · 0 warnings");
+
+  // each upload is one step of the history, and undoing them leaves the model as it was
+  for (const gone of ["explorer-function:twice", "explorer-table:budget", "explorer-file:inputs/budget.csv"]) {
+    await page.getByTestId("undo").click();
+    await expect(page.getByTestId(gone)).toBeHidden();
+  }
+  await expect(page.locator(".topbar .title")).toHaveText("Project Atlas LBO");
+  await expect(page.getByTestId("explorer-table:income_statement")).toBeVisible();
+  await expect(page.getByTestId("explorer-function:amortization_schedule")).toBeVisible();
+  await expect(page.getByTestId("checks-pill")).toHaveText("4 checks passing");
+  await expect(page.getByTestId("problems-pill")).toHaveText("0 errors · 0 warnings");
 });

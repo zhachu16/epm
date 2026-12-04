@@ -2,7 +2,10 @@
 
 The web UI for `fm serve`: a searchable model explorer, the dependency graph, editors for
 every kind of model object, analyses with charts, and a bottom panel for change previews,
-problems, an `fm` terminal and logs.
+problems, an `fm` terminal and logs. A model opens on its first table, with the graph one
+tab over. **Export** downloads the model as an `.epm` archive or its tables as an Excel
+workbook, and **Upload…** adds a data file, a functions script or a model's JSON file to
+the open model.
 
 It's a standalone Vite + React + TypeScript app. `fm serve` serves the built files from
 `frontend-local/dist`; set `EPM_FRONTEND` or pass `--frontend` to serve them from elsewhere.

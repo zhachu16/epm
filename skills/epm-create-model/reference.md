@@ -16,8 +16,8 @@ errors that start with a code, e.g. `read_only_project: ...` or `version_conflic
 | `get_project` | Read a project's name, description and `current_version` |
 | `rename_project`, `duplicate_project`, `delete_project`, `undelete_project` | Manage projects |
 | `list_objects` | List `metrics`, `inputs`, `axes`, `sources`, `functions`, `tables`, `checks`, `circularities`, `analyses`, `files` or `builtins`; `search` and `folder` narrow it |
-| `show` | One object: definition, value, unit, axis, status, `depends_on`, `used_by`; `"settings"` shows the settings |
-| `trace` | Dependencies `upstream` (what it reads) or `downstream` (what reads it) |
+| `show` | One object: definition, value, unit, axis, status, `depends_on`, `used_by` and, for a metric, `relation` (plain `arithmetic`, or `complex` with the reason); `"settings"` shows the settings |
+| `trace` | Dependencies `upstream` (what it reads), `downstream` (what reads it) or `both` (every chain of calculation through it) |
 | `show_table` | A table's rows with values per period |
 | `validate` | Every diagnostic, including failed checks |
 | `list_builtins` | Formula functions with signatures |
@@ -25,7 +25,7 @@ errors that start with a code, e.g. `read_only_project: ...` or `version_conflic
 | `run` | Evaluate with temporary `overrides`; nothing is saved |
 | `sweep` | Scenarios over input values (`grid` or `zip`); series outputs need a period, e.g. `debt_close@2029` |
 | `run_analysis` | Run a saved analysis; `save` (and `plot`) keep the results as outputs |
-| `list_files`, `list_outputs`, `export_project` | Files, saved outputs and the `.epm` archive, with download URLs |
+| `list_files`, `list_outputs`, `export_project` | Files, saved outputs and exports, with download URLs. `export_project` gives the `.epm` archive, or with `format: "xlsx"` the tables as an Excel workbook |
 | `list_versions`, `undo`, `rollback` | History and recovery; both restore an earlier version as a new one |
 
 The example project, `example-lbo`, is read-only: copy it with
@@ -44,7 +44,7 @@ saving: `changes` (each object added, changed, removed or renamed, before and af
 | `create` | `kind`, `name`, `def` | Add an object. Fails if the name is taken. |
 | `update` | `kind`, `name`, `set` | Merge `set` into the definition; `null` clears a field. |
 | `upsert` | `kind`, `name`, `set` | `update` if it exists, otherwise `create` from `set`. |
-| `delete` | `kind`, `name` | Remove it. Fails while anything still uses it. |
+| `delete` | `kind`, `name` | Remove it. Fails while anything left after the batch still uses it, so delete an object together with what uses it. |
 | `rename` | `kind`, `name`, `to` | Rename it and update every reference. |
 
 `kind` is `metric`, `axis`, `source`, `table`, `check`, `circularity`, `analysis`,

@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from epm import EpmError, Workspace, dump_model, load_model
-from epm.ops import Op
+from epm.ops import Op, ops_from_model
 from epm.ops.rewrite import rename_axis_literal, rename_function, rename_metric
 
 FIXTURE = Path(__file__).parent / "fixtures" / "three_statement.json"
@@ -190,6 +190,63 @@ def test_delete_in_use_fails_with_users(ws):
     assert ws.apply([op(op="delete", kind="metric", name="exit_debt")]).ok
 
 
+def test_objects_are_deleted_together_with_what_uses_them(ws):
+    before = dump_model(ws.model)
+    # in the order that reads worst: each is used by the next, and ppe by its own last period
+    together = [
+        op(op="delete", kind="metric", name="ppe"),
+        op(op="delete", kind="metric", name="total_assets"),
+        op(op="delete", kind="check", name="balance_sheet_balances"),
+    ]
+    r = ws.apply(together)
+    assert r.ok and r.committed, r.to_dict()
+    assert "ppe" not in ws.model.metrics and "balance_sheet_balances" not in ws.model.checks
+    ws.undo()
+    assert dump_model(ws.model) == before  # each back where it was listed
+    ws.redo()
+    assert "ppe" not in ws.model.metrics
+    ws.undo()
+    assert dump_model(ws.model) == before
+
+    # what stays still blocks a delete, and only that is listed
+    r = ws.apply(
+        [
+            op(op="delete", kind="metric", name="depreciation"),
+            op(op="delete", kind="metric", name="ebit"),
+        ]
+    )
+    assert [e.code for e in r.errors] == ["in_use", "in_use"]
+    used_by = r.errors[0].detail["used_by"]
+    assert "metric 'cfo'" in used_by and "metric 'ebit'" not in used_by
+    assert dump_model(ws.model) == before
+
+
+def test_a_model_is_replaced_by_an_unrelated_one(ws):
+    """Editing model.json wholesale: everything goes, loops and recurrences included."""
+    before = dump_model(ws.model)
+    other = {
+        "settings": {"name": "Budget", "default_axis": "year"},
+        "axes": {"year": {"values": [2030, 2031]}},
+        "metrics": {
+            "price": {"value": 12},
+            "volume": {"formula": "prev(volume, init=100) * 1.1"},
+            "revenue": {"formula": "price * volume"},
+        },
+        "tables": {"budget": {"rows": [{"metric": "revenue"}]}},
+    }
+    ops = ops_from_model(ws.state(), other)
+    r = ws.apply(ops)
+    assert r.ok and r.committed, r.to_dict()
+    assert set(ws.model.metrics) == {"price", "volume", "revenue"}
+    assert list(ws.model.axes) == ["year"] and list(ws.model.tables) == ["budget"]
+    assert ws.run(outputs=["revenue"]).values["revenue"].iloc[-1] == pytest.approx(1452.0)
+    assert ops_from_model(ws.state(), other) == []  # nothing is left to change
+
+    ws.undo()
+    assert dump_model(ws.model) == before
+    assert ws.run(outputs=["exit_debt"]).ok
+
+
 def test_rename_axis_and_source_and_files():
     model = load_model(
         {
@@ -223,6 +280,36 @@ def test_rename_axis_and_source_and_files():
     ws.undo()
     assert list(ws.run()["flag"]) == [0, 7]
     assert not ws.apply([op(op="create", kind="file", name="other/x.csv", data=new_csv)]).ok
+
+
+def test_a_new_file_path_names_one_file_under_inputs(tmp_path):
+    """Saving writes a file under exactly the path an op gave it."""
+    ws = Workspace(load_model({"settings": {"name": "Files"}}))
+    data = base64.b64encode(b"a,b\n1,2\n").decode()
+
+    def refused(**fields) -> bool:
+        r = ws.apply([op(kind="file", **fields)])
+        return not r.ok and [e.code for e in r.errors] == ["invalid_name"]
+
+    # no file at all, a second spelling of one, or somewhere other than inputs/
+    for name in ("inputs/", "inputs/sub/", "inputs/ ", "inputs//a.csv", "inputs/./a.csv"):
+        assert refused(op="upsert", name=name, data=data), name
+    for name in ("inputs/../a.csv", "inputs", "a.csv", "/inputs/a.csv"):
+        assert refused(op="create", name=name, data=data), name
+    assert ws.apply([op(op="create", kind="file", name="inputs/sub/a.csv", data=data)]).ok
+    for to in ("inputs/../../a.csv", "inputs/", "elsewhere/a.csv"):
+        assert refused(op="rename", name="inputs/sub/a.csv", to=to), to
+    assert list(ws.inputs) == ["inputs/sub/a.csv"]
+
+    # what is there can still be replaced, moved and removed
+    assert ws.apply([op(op="update", kind="file", name="inputs/sub/a.csv", data=data)]).ok
+    assert ws.apply([op(op="rename", kind="file", name="inputs/sub/a.csv", to="inputs/b.csv")]).ok
+    model = tmp_path / "deep" / "model"
+    model.mkdir(parents=True)
+    ws.save(model)
+    assert (model / "inputs" / "b.csv").read_bytes() == b"a,b\n1,2\n"
+    assert [p.name for p in (tmp_path / "deep").iterdir()] == ["model"]
+    assert ws.apply([op(op="delete", kind="file", name="inputs/b.csv")]).ok
 
 
 # -- previews and pending batches -----------------------------------------------------------

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MetricInfo } from "../api/types";
-import { buildGraph, groupNodeId, neighbourhood } from "./graph";
+import { buildGraph, chain, chainHighlight, groupNodeId, neighbourhood } from "./graph";
 import { formatNumber, formatSpec, headline } from "./format";
 
 function metric(group: string, deps: Record<string, number | null>, used_by: string[] = []): MetricInfo {
@@ -14,6 +14,7 @@ function metric(group: string, deps: Record<string, number | null>, used_by: str
     formula: null,
     deps,
     used_by,
+    relation: { kind: Object.keys(deps).length ? "arithmetic" : "input" },
     status: null,
     value: null,
     fingerprint: null,
@@ -55,6 +56,63 @@ describe("buildGraph", () => {
     const only = neighbourhood(metrics, "d", "upstream");
     expect(buildGraph(metrics, [], new Set(["c", "d"])).edges.map((e) => e.id)).toEqual(["c->d"]);
     expect(only.size).toBe(4);
+  });
+});
+
+// c is calculated from b, which is calculated from a; e is calculated from a alone
+const line: Record<string, MetricInfo> = {
+  a: metric("inputs", {}, ["b", "e"]),
+  b: metric("is", { a: 0 }, ["c"]),
+  c: metric("is", { b: 0 }, ["d"]),
+  d: metric("returns", { c: 0 }),
+  e: metric("returns", { a: 0 }),
+};
+
+describe("chain", () => {
+  it("follows a metric's chain in both directions, and nothing beside it", () => {
+    const { upstream, downstream } = chain(line, "c");
+    expect([...upstream].sort()).toEqual(["a", "b"]);
+    expect([...downstream]).toEqual(["d"]);
+    expect([...neighbourhood(line, "c", "both")].sort()).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("lights up the nodes and edges on the chain", () => {
+    const lit = chainHighlight(line, "b");
+    expect([...lit.nodes].sort()).toEqual(["a", "b", "c", "d"]);
+    // a->e leaves the chain: e is calculated from a, but not through b
+    expect([...lit.edges].sort()).toEqual(["a->b", "b->c", "c->d"]);
+    expect([...chainHighlight(line, "e").edges]).toEqual(["a->e"]);
+  });
+
+  it("lights up a collapsed group instead of the metrics inside it", () => {
+    const is = groupNodeId("is");
+    const lit = chainHighlight(line, "d", ["is"]);
+    expect([...lit.nodes].sort()).toEqual(["a", "d", is].sort());
+    expect([...lit.edges].sort()).toEqual([`a->${is}`, `${is}->d`].sort());
+    // every edge it names is one the graph draws
+    const drawn = new Set(buildGraph(line, ["is"]).edges.map((e) => e.id));
+    expect([...lit.edges].every((id) => drawn.has(id))).toBe(true);
+    // a chain that stays inside one collapsed group lights up that group only
+    const inside = chainHighlight({ b: metric("is", {}, ["c"]), c: metric("is", { b: 0 }) }, "c", ["is"]);
+    expect([...inside.nodes]).toEqual([is]);
+    expect(inside.edges.size).toBe(0);
+  });
+
+  it("keeps to the metrics that are shown", () => {
+    const lit = chainHighlight(line, "c", [], new Set(["b", "c"]));
+    expect([...lit.nodes].sort()).toEqual(["b", "c"]);
+    expect([...lit.edges]).toEqual(["b->c"]);
+  });
+
+  it("follows what reads a loop from every member of it", () => {
+    const loop: Record<string, MetricInfo> = {
+      x: metric("m", { y: 0 }, ["y"]),
+      y: metric("m", { x: 0 }, ["x", "z"]),
+      z: metric("m", { y: 0 }),
+    };
+    expect([...chain(loop, "x").downstream].sort()).toEqual(["y", "z"]);
+    expect([...neighbourhood(loop, "x", "both")].sort()).toEqual(["x", "y", "z"]);
+    expect([...chainHighlight(loop, "x").edges].sort()).toEqual(["x->y", "y->x", "y->z"]);
   });
 });
 

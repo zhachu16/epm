@@ -206,6 +206,26 @@ def test_model_and_functions_editors(projects, atlas):
     result = projects.put_functions(atlas, code + "\n# a comment\n")
     assert result["committed"] and result["version"] == 3
 
+    # another model altogether replaces the definitions; input files and functions stay
+    other = {
+        "settings": {"name": "Budget", "default_axis": "fy"},
+        "axes": {"fy": {"values": [2025, 2026]}},
+        "metrics": {
+            "price": {"value": 12},
+            "volume": {"formula": "prev(volume, init=100) * 1.1"},
+            "revenue": {"formula": "price * volume"},
+        },
+        "tables": {"budget": {"rows": [{"metric": "revenue"}]}},
+    }
+    result = projects.put_model(atlas, other)
+    assert result["committed"] and result["version"] == 4, result["errors"]
+    state = projects.state(atlas)
+    assert set(state["metrics"]) == {"price", "volume", "revenue"}
+    assert state["project"]["name"] == "Budget"  # the project takes the model's name
+    assert [f["name"] for f in state["files"]] == ["inputs/historicals.xlsx"]
+    assert "amortization_schedule" in state["functions_source"]
+    assert not [d for d in state["diagnostics"] if d["severity"] == "error"]
+
 
 # -- files and outputs -----------------------------------------------------------------------
 
@@ -223,6 +243,13 @@ def test_input_files(projects, atlas):
     assert e.value.code == "unknown_file"
     in_use = projects.apply(atlas, [{"op": "delete", "kind": "file", "name": names[0]}])
     assert in_use["errors"][0]["code"] == "in_use"
+    # a path that names no file, or one outside the project, saves nothing
+    for path in ("", "sub/", "../outside.csv"):
+        refused = projects.upload_file(atlas, path, b"x")
+        assert not refused["ok"] and refused["errors"][0]["code"] == "invalid_name", path
+    move = {"op": "rename", "kind": "file", "name": "inputs/extra.csv", "to": "inputs/../x.csv"}
+    assert projects.apply(atlas, [move])["errors"][0]["code"] == "invalid_name"
+    assert projects.get(atlas)["current_version"] == 2
 
 
 def test_outputs(projects, atlas):

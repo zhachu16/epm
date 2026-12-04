@@ -4,9 +4,9 @@ epm builds financial models from **named metrics and formulas** instead of cell
 references. This guide covers the hosted version: the web app, the projects it holds, and
 the two ways programs and agents reach the same projects, the **HTTP API** and **MCP**.
 
-- **The web app** lists your projects and opens each one in an editor: an explorer, the
-  dependency graph, editors for every kind of object, analyses with charts, and panels for
-  versions, files and outputs.
+- **The web app** lists your projects and opens each one in an editor: an explorer, tables
+  that break every calculated number down, the dependency graph, editors for every kind of
+  object, analyses with charts, and panels for versions, files and outputs.
 - **The HTTP API** under `/api` does everything the web app does. The examples below use
   `curl` and `jq`.
 - **MCP** at `/mcp` gives agents the same projects as tools. An agent and a person can work
@@ -107,7 +107,8 @@ curl -s -X POST "$EPM/api/projects/$PROJECT/run" -H 'Content-Type: application/j
 Open **Tables → returns** to see the returns by period, or **Analyses → entry_exit_irr**
 and click **Run** for the entry × exit multiple heatmap. **Save results** keeps the
 results (CSV) and the chart (PNG) as **outputs** of the project; the **Outputs** panel
-lists them for download. **Export .epm** in the top bar downloads the whole project.
+lists them for download. **Export** in the top bar downloads the tables as an Excel
+workbook, or the whole project as an `.epm` file.
 
 ```bash
 curl -s "$EPM/api/projects/$PROJECT/tables/returns" | jq -c '[.rows[].metric | select(.)]'
@@ -116,12 +117,13 @@ curl -s -X POST "$EPM/api/projects/$PROJECT/analyses/entry_exit_irr/run" \
   | jq '.outputs[] | {id, kind, name}'
 ```
 
-Download the chart, the results and the project:
+Download the chart, the results, the project and its tables as a workbook:
 
 ```bash
 PLOT=$(curl -s "$EPM/api/projects/$PROJECT/outputs" | jq -r 'map(select(.kind == "plot"))[0].id')
 curl -s -o entry_exit_irr.png "$EPM/api/projects/$PROJECT/outputs/$PLOT"
 curl -s -o atlas.epm "$EPM/api/projects/$PROJECT/export"
+curl -s -o atlas.xlsx "$EPM/api/projects/$PROJECT/export?format=xlsx"
 ```
 
 ### 6. Edit the same project through MCP
@@ -190,6 +192,38 @@ The [agent guide](agent-guide.md) has the details; the conventions in short:
 - **Preview before saving.** Every editor has **Preview**, which shows the change and its
   effect on the key outputs without saving anything.
 
+## Reading a model
+
+- **A project opens on its first table** (its first analysis if it has no tables). The
+  **Dependency graph** is the first tab, one click away.
+- **The explorer** lists what is read most first: tables, analyses and checks, open; then
+  inputs and calculations, folded until you open them or search.
+- **Hover a calculated number in a table** to see what it is made of: the formula, then each
+  metric it reads with its value for that period, signed and totalled when the formula is a
+  plain sum or product. The names in the card open those metrics. A history period says
+  which source it was read from.
+- **A metric's page** lists what it is **calculated from** and what it is **used by**, one
+  step each way: for `c = b - a` and `b = d + e`, `c` is calculated from `b` and `a`, not
+  from `d`.
+- **In the graph**, click a metric to light up every chain of calculation through it: all
+  it is calculated from, and all that is calculated from it. Folders stay folded; one that
+  holds part of the chain lights up. Click the metric again to open it; click an empty part
+  of the graph to clear the highlight.
+
+Over HTTP, `trace` with `direction=both` lists the same chain, and `show` says how a metric
+is related to what it reads (`relation`), which is also what decides how it is exported to
+Excel (see [Files](#files)):
+
+```bash
+curl -s "$EPM/api/projects/$PROJECT/trace/gross_profit?direction=both" | jq -c '.metrics[:4]'
+curl -s "$EPM/api/projects/$PROJECT/show/gross_profit" | jq -c .relation
+```
+
+```json
+["revenue","cogs","revenue_growth","gross_margin"]
+{"kind":"arithmetic","terms":[{"op":"+","metric":"revenue"},{"op":"-","metric":"cogs"}]}
+```
+
 ## Projects
 
 A project is one model: its definitions, its input files and its custom functions, plus
@@ -234,7 +268,8 @@ curl -s -X PATCH "$EPM/api/projects/$PROJECT" -H 'Content-Type: application/json
   changed elsewhere** when a save lost a race (below). The browser warns before you leave
   with unsaved edits.
 - **Versions panel.** Lists every version with what changed, when and from where (web app,
-  API or agent). **View** opens a version read-only; **.epm** downloads it.
+  API or agent). **View** opens a version read-only; **.epm** downloads it, and **.xlsx**
+  its tables as a workbook.
 - **Restore** saves an old version again as the newest version, so history is never
   rewritten and a restore can itself be undone. **Undo last change** restores the version
   before the current one; undoing again keeps going back.
@@ -264,13 +299,40 @@ agents) applies to whatever version is current.
 ## Files
 
 **Import and export.** An `.epm` file is the whole model: `model.json`, the input files and
-`functions.py`, zipped. **Export .epm** downloads it; **Import .epm…** on the Projects page
-creates a new project from one. The same file opens in the local app (`fm serve`).
+`functions.py`, zipped. **Export → Model archive** downloads it; **Import…** on the Projects
+page creates a new project from one. The same file opens in the local app (`fm serve`).
+
+**Import…** also takes a model's JSON file on its own, whatever it is called, as long as it
+holds a valid model; the project is named after the file. In an archive the model file
+need not be called `model.json` either: without one, the `.json` file at the top of the
+archive that holds a valid model is used.
 
 ```bash
 curl -s -X POST "$EPM/api/projects/import?name=Atlas%20imported" --data-binary @atlas.epm \
   | jq '{id, name}'
+curl -s "$EPM/api/projects/$PROJECT/state" | jq .model > any_file_name.json
+curl -s -X POST "$EPM/api/projects/import?name=From%20JSON" --data-binary @any_file_name.json \
+  | jq '{id, name}'
 ```
+
+**Excel.** **Export → Excel workbook** downloads the tables, one sheet each, for the version
+on screen; **Export to Excel** on a table's page downloads that table alone. The workbook
+is for reading and checking the numbers, so it has no cell references. A metric that is
+plain arithmetic (`+ - * / **` on numbers and other metrics) is written as a formula on the
+numbers behind it, traced through every arithmetic metric it reads: with `a = 1.5`,
+`b = 2 + 3` and `c = b - a`, the cell for `c` holds `=(2+3)-1.5`. A metric that calls a
+function (`prev`, `where`, `irr`, a custom function), compares values, or is part of a
+recurrence or a circularity is written as its calculated number, as are inputs and history
+periods.
+
+```bash
+curl -s -o returns.xlsx "$EPM/api/projects/$PROJECT/export?format=xlsx&table=returns"
+```
+
+**Adding files to an open project.** **Upload…** in the top bar adds a file to the project
+and saves a new version: a data file (CSV, XLSX) goes under `inputs/`; a `.py` file
+replaces `functions.py`; a `.json` file replaces the model's definitions, keeping the input
+files and functions. The last two ask first.
 
 **Input files.** Source files the model reads (CSV, XLSX) live under `inputs/`. The **Files**
 panel lists them for download; **Upload…** adds or replaces one, and **Delete** removes one
@@ -335,17 +397,17 @@ serves interactive documentation at `/api/docs`.
 | `GET /api/builtins` | Formula functions with signatures |
 | `GET /api/projects?q=&deleted=` | List or search projects; `deleted=true` lists deleted ones |
 | `POST /api/projects` | Create: `{"name", "description", "from"}`; `from` copies a project |
-| `POST /api/projects/import?name=` | Create from an `.epm` file (the request body) |
+| `POST /api/projects/import?name=` | Create from an `.epm` file, or a model's JSON file (the request body) |
 | `GET /api/projects/{project_id}` | A project's name, description and current version |
 | `PATCH /api/projects/{project_id}` | Rename (saves a version), or change the description |
 | `DELETE /api/projects/{project_id}` | Delete (restorable for 30 days) |
 | `POST /api/projects/{project_id}/duplicate` | Copy into a new project: `{"name"}` |
 | `POST /api/projects/{project_id}/restore` | Bring back a deleted project |
-| `GET /api/projects/{project_id}/export?version=` | Download as `.epm` |
+| `GET /api/projects/{project_id}/export?version=&format=&table=` | Download as `.epm`; `format=xlsx` gives the tables as an Excel workbook, and `table=` (repeatable) picks some |
 | `GET /api/projects/{project_id}/state?version=` | Everything the web app shows: definitions, values, checks, diagnostics |
 | `GET /api/projects/{project_id}/objects?kind=&search=&folder=` | List metrics, inputs, tables, analyses, ... |
-| `GET /api/projects/{project_id}/show/{name}` | One object: definition, value, dependencies |
-| `GET /api/projects/{project_id}/trace/{name}?direction=&depth=` | Upstream or downstream dependencies |
+| `GET /api/projects/{project_id}/show/{name}` | One object: definition, value, dependencies and, for a metric, its `relation` |
+| `GET /api/projects/{project_id}/trace/{name}?direction=&depth=` | Dependencies: `upstream` (the default), `downstream` or `both` |
 | `GET /api/projects/{project_id}/validate` | Diagnostics and check results |
 | `GET /api/projects/{project_id}/tables/{name}` | A table's rows and values |
 | `GET /api/projects/{project_id}/sources/{name}/preview` | What a source file offers to bind to |
@@ -364,7 +426,7 @@ serves interactive documentation at `/api/docs`.
 | `GET /api/projects/{project_id}/outputs/{output_id}` | Download an output |
 | `DELETE /api/projects/{project_id}/outputs/{output_id}` | Delete an output |
 | `GET /api/projects/{project_id}/versions` | Versions, newest first |
-| `GET /api/projects/{project_id}/versions/{number}/export` | Download a version as `.epm` |
+| `GET /api/projects/{project_id}/versions/{number}/export?format=&table=` | Download a version as `.epm`, or as `.xlsx` |
 | `POST /api/projects/{project_id}/versions/{number}/restore` | Save that version again as the newest |
 | `POST /api/projects/{project_id}/undo` | Go back one change |
 
@@ -384,11 +446,11 @@ back as tool errors whose text starts with the error code, for example
 | `create_project` | A new empty model, or a copy (`from_project: "example-lbo"`) |
 | `get_project`, `rename_project` | Read a project, with `web_url`, its page in the web app; rename it or change its description |
 | `duplicate_project`, `delete_project`, `undelete_project` | Copy, delete, bring back |
-| `list_objects`, `show`, `trace`, `show_table`, `validate` | Read the model |
+| `list_objects`, `show`, `trace`, `show_table`, `validate` | Read the model; `trace` goes `upstream`, `downstream` or `both` ways |
 | `list_builtins` | The formula functions |
 | `apply_batch` | Change the model: `mode: "dry_run"` (the default) previews, `"commit"` saves a version |
 | `run`, `sweep`, `run_analysis` | Evaluate; `save: true` keeps the result as an output |
-| `list_files`, `list_outputs`, `export_project` | Files; outputs and exports come with download URLs |
+| `list_files`, `list_outputs`, `export_project` | Files; outputs and exports come with download URLs. `export_project` takes `format`: `epm`, or `xlsx` for the tables as a workbook |
 | `list_versions`, `undo`, `rollback` | History and recovery: `rollback` restores any version |
 
 Ask an agent to undo or roll back, and it uses `undo` or `rollback`; like the web app's

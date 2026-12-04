@@ -83,6 +83,19 @@ const filePath = (path: string) => path.split("/").map(enc).join("/");
 /** An absolute URL for links and downloads. */
 export const url = (path: string) => BASE + path;
 
+/** What a download holds: the whole project (``epm``), or its tables as a workbook (``xlsx``). */
+export interface ExportOptions {
+  version?: number;
+  format?: "epm" | "xlsx";
+  table?: string; // one table of the workbook, instead of all of them
+}
+
+// the archive is the default, so its links stay as short as they were
+const exportQuery = ({ version, format, table }: ExportOptions) => query({ version, format: format === "xlsx" ? format : undefined, table });
+
+/** The version on screen when it is an earlier one, so a download matches what is shown. */
+export const viewedVersion = (state: AppState) => (state.version === state.project.current_version ? undefined : state.version);
+
 export type Mode = "commit" | "dry_run";
 
 function remember<T extends { version?: number; committed?: boolean }>(result: T): T {
@@ -117,7 +130,7 @@ export const api = {
     call<BatchResult>("DELETE", here(`/files/${filePath(path)}${query({ expected_version: loaded })}`)).then(remember),
   outputs: () => call<OutputInfo[]>("GET", here("/outputs")),
   deleteOutput: (id: string) => call<{ ok: boolean }>("DELETE", here(`/outputs/${enc(id)}`)),
-  exportUrl: (version?: number) => url(here(`/export${query({ version })}`)),
+  exportUrl: (options: ExportOptions = {}) => url(here(`/export${exportQuery(options)}`)),
   fileUrl: (path: string) => url(here(`/files/${filePath(path)}`)),
   outputUrl: (id: string) => url(here(`/outputs/${enc(id)}`)),
   plotUrl: (name: string) => url(here(`/analyses/${enc(name)}/plot.png`)),
@@ -133,7 +146,7 @@ export const projects = {
   duplicate: (id: string, name?: string) => call<ProjectInfo>("POST", `/api/projects/${enc(id)}/duplicate`, { name }),
   remove: (id: string) => call<ProjectInfo>("DELETE", `/api/projects/${enc(id)}`),
   restore: (id: string) => call<ProjectInfo>("POST", `/api/projects/${enc(id)}/restore`),
-  exportUrl: (id: string) => url(`/api/projects/${enc(id)}/export`),
+  exportUrl: (id: string, options: ExportOptions = {}) => url(`/api/projects/${enc(id)}/export${exportQuery(options)}`),
 };
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));

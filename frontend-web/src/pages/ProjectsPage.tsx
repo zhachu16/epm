@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorText, projects } from "../api/client";
 import type { ProjectInfo } from "../api/types";
 import { formatWhen } from "../lib/format";
+import { importName } from "../lib/upload";
 import { navigate, onLinkClick, projectPath } from "../lib/router";
 
 /** Every project: search, create, import, and per project open, rename, copy, export, delete. */
@@ -54,8 +55,7 @@ export function ProjectsPage() {
     const file = files?.[0];
     if (picker.current) picker.current.value = "";
     if (!file) return;
-    const name = file.name.replace(/\.epm$/i, "");
-    await act(async () => navigate(projectPath((await projects.importEpm(file, name)).id)));
+    await act(async () => navigate(projectPath((await projects.importEpm(file, importName(file.name))).id)));
   };
 
   const rows = list.data ?? [];
@@ -84,9 +84,16 @@ export function ProjectsPage() {
           <button className="btn primary" onClick={create} data-testid="new-project">
             New project
           </button>
-          <input ref={picker} type="file" accept=".epm,application/zip" hidden onChange={(e) => importFiles(e.target.files)} data-testid="import-input" />
-          <button className="btn" onClick={() => picker.current?.click()} title="Upload an .epm archive as a new project">
-            Import .epm…
+          <input
+            ref={picker}
+            type="file"
+            accept=".epm,.zip,.json,application/zip,application/json"
+            hidden
+            onChange={(e) => importFiles(e.target.files)}
+            data-testid="import-input"
+          />
+          <button className="btn" onClick={() => picker.current?.click()} title="Upload an .epm archive, or a model's JSON file, as a new project">
+            Import…
           </button>
         </div>
         {message && <div className={`message ${message.error ? "error" : "ok"}`}>{message.text}</div>}
@@ -109,7 +116,7 @@ export function ProjectsPage() {
           <h2>Your projects</h2>
           {list.isLoading && <div className="muted">Loading…</div>}
           {!list.isLoading && own.length === 0 && (
-            <div className="muted">{q ? "No projects match." : "No projects yet: copy the example, create a new one, or import an .epm file."}</div>
+            <div className="muted">{q ? "No projects match." : "No projects yet: copy the example, create a new one, or import an .epm or model JSON file."}</div>
           )}
           {own.map((p) => (
             <ProjectRow key={p.id} project={p}>

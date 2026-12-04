@@ -247,3 +247,41 @@ def test_result_to_dict_is_json_safe():
     json.dumps(data, allow_nan=False)
     assert data["values"]["s"]["values"]["2025"] is None
     assert data["values"]["inf"] == {"axis": None, "value": None}
+
+
+def test_trace_follows_dependencies_in_either_direction_or_both():
+    engine = make(
+        {
+            "c": {"value": 1},
+            "other": {"value": 2},
+            "b": {"formula": "c + 1"},
+            "sibling": {"formula": "c + other"},
+            "a": {"formula": "b * 2"},
+            "top": {"formula": "a + sibling"},
+        }
+    )
+    assert engine.trace("b") == ["c"]
+    assert engine.trace("b", "downstream") == ["a", "top"]
+    # every chain through b: `sibling` and `other` reach `top` without passing through it
+    assert engine.trace("b", "both") == ["c", "a", "top"]
+    assert engine.trace("b", "both", depth=1) == ["c", "a"]
+    assert engine.trace("top", "both") == ["a", "sibling", "b", "c", "other"]
+    assert engine.trace("other", "both") == ["sibling", "top"]
+    with pytest.raises(EpmError, match="'upstream', 'downstream' or 'both'"):
+        engine.trace("b", "sideways")
+
+
+def test_a_chain_lists_the_members_of_a_loop_once():
+    engine = make(
+        {
+            "rate": {"value": 0.1},
+            "opening": {"formula": "prev(closing, init=100)", "axis": "fy"},
+            "interest": {"formula": "opening * rate"},
+            "closing": {"formula": "opening + interest"},
+            "peak": {"formula": "max(closing)"},
+        }
+    )
+    assert codes(engine) == {}
+    chain = engine.trace("interest", "both")
+    assert sorted(chain) == ["closing", "opening", "peak", "rate"]
+    assert len(chain) == len(set(chain))

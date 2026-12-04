@@ -2,29 +2,34 @@
 
 Requests must come from localhost (the Host header is checked against DNS rebinding) and,
 except for ``/api/health``, carry the session token: the ``X-EPM-Token`` header, or a
-``token`` query parameter for websockets. The served ``index.html`` embeds the token.
+``token`` query parameter for websockets and download links, which cannot send a header.
+The served ``index.html`` embeds the token.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import html
 import json
 import secrets
 import shlex
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ..cli.output import clean
 from ..errors import EpmError
+from ..export import MEDIA_TYPE as XLSX_TYPE
 from ..ops import Op, ops_from_model
+from ..package import EXTENSION, Package, package_bytes
 from ..sources import SourceError
 from .session import Session
 
@@ -73,12 +78,16 @@ def _host(value: str) -> str:
 
 
 def find_frontend(explicit: Path | None = None) -> Path | None:
-    """The built frontend: an explicit path, $EPM_FRONTEND, or frontend-local/dist in a checkout."""
+    """The built frontend: an explicit path, $EPM_FRONTEND, the copy bundled in a frozen
+    program (epm.exe), or frontend-local/dist in a checkout."""
     import os
+    import sys
 
     candidates = [explicit] if explicit else []
     if os.environ.get("EPM_FRONTEND"):
         candidates.append(Path(os.environ["EPM_FRONTEND"]))
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        candidates.append(Path(sys._MEIPASS) / "frontend")
     candidates.append(Path(__file__).resolve().parents[2] / "frontend-local" / "dist")
     for c in candidates:
         if c is not None and (c / "index.html").is_file():
@@ -197,6 +206,23 @@ def create_app(
                 }
             )
 
+    @app.get("/api/export")
+    def export(format: str = "epm", table: Annotated[list[str] | None, Query()] = None) -> Response:
+        """The model as a download: its archive, or its tables as an Excel workbook."""
+        with session.lock:
+            ws = session.ws
+            if format == "xlsx":
+                data, media_type, suffix = ws.export_xlsx(table), XLSX_TYPE, ".xlsx"
+            elif format == "epm":
+                package = Package(ws.model, ws.inputs, ws.functions)
+                data = package_bytes(package, include_cache=False)
+                media_type, suffix = "application/zip", EXTENSION
+            else:
+                raise EpmError("invalid_argument", "format is 'epm' or 'xlsx'")
+        stem = session.path.name if session.path.is_dir() else session.path.stem
+        disposition = f"attachment; filename*=UTF-8''{quote(stem + suffix)}"
+        return Response(data, media_type=media_type, headers={"Content-Disposition": disposition})
+
     # -- changing ------------------------------------------------------------------------
 
     def _apply(ops: list, label: str | None, mode: str, outputs=None, allow_errors=False) -> dict:
@@ -227,6 +253,14 @@ def create_app(
     def put_functions(body: FunctionsRequest) -> dict[str, Any]:
         op = Op(op="update", kind="functions", set={"code": body.code})
         return _apply([op], "edit functions.py", body.mode)
+
+    @app.put("/api/files/{path:path}")
+    async def upload_file(path: str, request: Request) -> dict[str, Any]:
+        """Add or replace an input file (``inputs/...``) with the request body."""
+        name = path if path.startswith("inputs/") else f"inputs/{path.lstrip('/')}"
+        data = base64.b64encode(await request.body()).decode()
+        op = {"op": "upsert", "kind": "file", "name": name, "data": data}
+        return await run_in_threadpool(_apply, [op], f"upload {name}", "commit")
 
     @app.post("/api/pending/{pending_id}/commit")
     def commit_pending(pending_id: str) -> dict[str, Any]:
@@ -277,6 +311,11 @@ def create_app(
 
     # -- websockets ----------------------------------------------------------------------
 
+    def _retrieve(task: asyncio.Task) -> None:
+        """Take a finished task's exception, so a send to a closed socket is not logged."""
+        if not task.cancelled():
+            task.exception()
+
     async def accept(ws: WebSocket) -> bool:
         if _host(ws.headers.get("host", "")) not in hosts or not authorized(
             ws.query_params.get("token")
@@ -304,13 +343,18 @@ def create_app(
                 pass
 
         tasks = [asyncio.create_task(forward()), asyncio.create_task(until_closed())]
+        for task in tasks:
+            task.add_done_callback(_retrieve)
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            session.events.unsubscribe(queue)
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            session.events.unsubscribe(queue)
+            # wait, not gather: if this handler is cancelled while its tasks wind up, gather
+            # raises one of their CancelledErrors in place of the one that cancelled the
+            # handler, and whoever cancelled it does not recognise that as its own
+            await asyncio.wait(tasks)
 
     @app.websocket("/api/terminal")
     async def terminal(ws: WebSocket) -> None:

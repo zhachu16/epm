@@ -17,6 +17,25 @@ export interface MetricStatus {
 
 export type MetricKind = "value" | "input" | "formula" | "formula+history";
 
+/** One operand of a formula that is a single sum or product: a metric, or a number. */
+export interface RelationTerm {
+  op: "+" | "-" | "*" | "/";
+  metric?: string;
+  value?: number;
+}
+
+/**
+ * How a metric is calculated from what it reads (epm/engine/relations.py). ``arithmetic``
+ * is + - * / ** on numbers and metrics only, which the Excel export writes as a formula;
+ * ``complex`` (a function, a comparison, a loop) is exported as its number.
+ */
+export interface Relation {
+  kind: "input" | "arithmetic" | "complex";
+  reason?: "error" | "custom_function" | "function" | "logic" | "circular" | "recurrence";
+  detail?: string;
+  terms?: RelationTerm[];
+}
+
 export interface MetricInfo {
   kind: MetricKind;
   axis: string | null;
@@ -27,6 +46,7 @@ export interface MetricInfo {
   formula: string | null;
   deps: Record<string, Lag>;
   used_by: string[];
+  relation: Relation;
   status: MetricStatus | null;
   value: ValueDict | null;
   fingerprint: string | null;

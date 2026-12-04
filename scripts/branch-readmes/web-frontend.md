@@ -40,10 +40,13 @@ into `frontend-web/dist`, copying the guides from `docs/` into the bundle first.
 
 ## Pages
 
-- **`/`** lists projects: search, create, import an `.epm` file, copy the read-only
-  example, rename, duplicate, export and delete (restorable for 30 days).
-- **`/p/{project_id}`** opens a project; this is also its sharing link.
-  `?version=N` shows an earlier version read-only.
+- **`/`** lists projects: search, create, import an `.epm` file or a model's JSON file,
+  copy the read-only example, rename, duplicate, export and delete (restorable for 30
+  days).
+- **`/p/{project_id}`** opens a project on its first table; this is also its sharing
+  link. `?version=N` shows an earlier version read-only. **Export** downloads the
+  `.epm` archive or the tables as an Excel workbook, and **Upload…** adds a data file, a
+  functions script or a model's JSON file.
 - **`/docs`** shows the user guide and the agent guide.
 
 There is no sign-in: the service's access token, part of `VITE_API_URL`, is what lets the

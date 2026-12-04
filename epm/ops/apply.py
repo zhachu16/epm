@@ -23,7 +23,7 @@ from ..model.schema import (
     Table,
     check_name,
 )
-from ..sources.files import check_relative_path
+from ..sources.files import check_input_path, check_relative_path
 from . import refs
 from .schema import Op
 
@@ -61,6 +61,13 @@ class State:
 
     def collection(self, kind: str) -> dict[str, Any]:
         return self.model.setdefault(COLLECTIONS[kind][0], {})
+
+    def has(self, kind: str, name: str) -> bool:
+        if kind == "file":
+            return name in self.inputs
+        if kind == "function":
+            return name in refs.function_names(self)
+        return name in self.model.get(COLLECTIONS[kind][0], {})
 
 
 class OpFailure(Exception):
@@ -101,15 +108,30 @@ def apply_ops(state: State, ops: list[Op]) -> tuple[State, list[Op], list[OpErro
     Returns the new state, the inverse operations (apply them in order to undo) and any
     errors. Every operation is attempted so all problems are reported at once; the batch
     should only be committed if there are no errors.
+
+    A delete fails when something still uses the object once the whole batch is applied.
+    So objects can be deleted together with what uses them, in any order, which is also
+    what lets the inverse of such a batch be applied.
     """
     new = state.copy()
     inverses: list[list[Op]] = []
     errors: list[OpError] = []
+    deleted: list[tuple[int, Op]] = []
     for i, op in enumerate(ops):
         try:
             inverses.append(_apply(new, op))
+            if op.op == "delete":
+                deleted.append((i, op))
         except OpFailure as e:
             errors.append(OpError(i, op.describe(), e.code, e.message, e.detail))
+    for i, op in deleted:
+        assert op.name is not None
+        # recreated or renamed into later in the batch: it is there to be used
+        users = [] if new.has(op.kind, op.name) else refs.references_to(new, op.kind, op.name)
+        if users:
+            message = f"{op.kind} '{op.name}' is still used by {', '.join(users)}"
+            errors.append(OpError(i, op.describe(), "in_use", message, {"used_by": users}))
+    errors.sort(key=lambda e: e.index)
     if not errors:
         try:
             new.to_model()
@@ -152,14 +174,7 @@ def _apply(state: State, op: Op) -> list[Op]:
         return [Op(op="update", kind=op.kind, name=name, set=undo)]
 
     if action == "delete":
-        users = refs.references_to(state, op.kind, name)
-        if users:
-            raise OpFailure(
-                "in_use",
-                f"{op.kind} '{name}' is still used by {', '.join(users)}",
-                used_by=users,
-            )
-        old = items.pop(name)
+        old = items.pop(name)  # whether it is still used is checked once the batch is done
         return [Op(op="create", kind=op.kind, name=name, definition=old)]
 
     if action == "rename":
@@ -209,6 +224,14 @@ def _update_settings(state: State, op: Op) -> list[Op]:
     return [Op(op="update", kind="settings", set={k: old.get(k) for k in (op.set or {})})]
 
 
+def _new_file_path(path: str) -> None:
+    """Refuse a path that an op must not add: saving writes a file under exactly this path."""
+    try:
+        check_input_path(path)
+    except ValueError as e:
+        raise OpFailure("invalid_name", str(e)) from None
+
+
 def _apply_file(state: State, op: Op) -> list[Op]:
     name = op.name
     assert name is not None
@@ -225,6 +248,8 @@ def _apply_file(state: State, op: Op) -> list[Op]:
             raise OpFailure("already_exists", f"file '{name}' already exists")
         if op.op == "update" and old is None:
             raise OpFailure("not_found", f"there is no file '{name}'")
+        if old is None:
+            _new_file_path(name)
         try:
             state.inputs[name] = base64.b64decode(op.data or "", validate=True)
         except binascii.Error:
@@ -235,17 +260,13 @@ def _apply_file(state: State, op: Op) -> list[Op]:
     if old is None:
         raise OpFailure("not_found", f"there is no file '{name}'")
     if op.op == "delete":
-        users = refs.references_to(state, "file", name)
-        if users:
-            raise OpFailure("in_use", f"file '{name}' is still used by {', '.join(users)}")
         del state.inputs[name]
         return [Op(op="create", kind="file", name=name, data=encoded_old)]
     new_name = op.to
     assert new_name is not None
+    _new_file_path(new_name)
     if new_name in state.inputs:
         raise OpFailure("already_exists", f"file '{new_name}' already exists")
-    if not new_name.startswith("inputs/"):
-        raise OpFailure("invalid_name", "input files live under 'inputs/'")
     state.inputs[new_name] = state.inputs.pop(name)
     refs.rename_references(state, "file", name, new_name)
     return [Op(op="rename", kind="file", name=new_name, to=name)]

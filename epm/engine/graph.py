@@ -24,6 +24,14 @@ class DependencyGraph:
     def downstream(self, name: str, depth: int | None = None) -> list[str]:
         return _bfs(name, self.dependants, depth)
 
+    def chain(self, name: str, depth: int | None = None) -> list[str]:
+        """Every chain of calculation through ``name``: what it is calculated from, then
+        what is calculated from it. Metrics that only share an input with it are not part
+        of it."""
+        above = self.upstream(name, depth)
+        seen = {name, *above}  # members of a loop are both above and below
+        return above + [n for n in self.downstream(name, depth) if n not in seen]
+
     def closure(self, names: Iterable[str]) -> set[str]:
         """``names`` and everything they depend on."""
         seen: set[str] = set()

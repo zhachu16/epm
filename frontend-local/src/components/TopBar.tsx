@@ -3,6 +3,8 @@ import { useRefresh } from "../api/hooks";
 import type { AppState } from "../api/types";
 import { plural } from "../lib/format";
 import { useStore } from "../store";
+import { ExportMenu } from "./ExportMenu";
+import { UploadButton } from "./UploadButton";
 
 export function TopBar({ state }: { state: AppState }) {
   const refresh = useRefresh();
@@ -11,6 +13,7 @@ export function TopBar({ state }: { state: AppState }) {
   const failed = checks.filter((c) => c.state !== "passed");
   const errors = state.diagnostics.filter((d) => d.severity === "error").length;
   const warnings = state.diagnostics.filter((d) => d.severity === "warning").length;
+  const tables = Object.keys(state.model.tables ?? {}).length;
 
   const step = async (action: "undo" | "redo") => {
     try {
@@ -52,6 +55,24 @@ export function TopBar({ state }: { state: AppState }) {
       <button className="btn small" disabled={!state.redo.length} onClick={() => step("redo")} title={state.redo.at(-1)?.label} data-testid="redo">
         ↷ Redo
       </button>
+      <UploadButton state={state} />
+      <ExportMenu
+        items={[
+          {
+            id: "xlsx",
+            label: "Excel workbook (.xlsx)",
+            hint: "The tables, one sheet each; plain arithmetic as formulas",
+            href: api.exportUrl({ format: "xlsx" }),
+            unavailable: tables ? undefined : "Add a table first: each table becomes a sheet",
+          },
+          {
+            id: "epm",
+            label: "Model archive (.epm)",
+            hint: "The whole model: definitions, input files and functions",
+            href: api.exportUrl({ format: "epm" }),
+          },
+        ]}
+      />
       <span className="pill" title={connected ? "Live: changes from the CLI and agents appear here" : "Reconnecting…"}>
         <span className={`dot ${connected ? "ok" : "blocked"}`} />
         {connected ? "live" : "offline"}

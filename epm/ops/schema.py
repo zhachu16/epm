@@ -29,7 +29,8 @@ class Op(BaseModel):
     * ``create``: add ``name`` with definition ``def``.
     * ``update``: merge the fields in ``set`` into the definition; ``null`` clears a field.
     * ``upsert``: ``update`` if ``name`` exists, otherwise ``create`` from ``set``.
-    * ``delete``: remove ``name``; fails while anything still references it.
+    * ``delete``: remove ``name``; fails while anything left after the batch still
+      references it.
     * ``rename``: rename ``name`` to ``to`` and update every reference.
 
     ``file`` operations carry base64 content in ``data``; ``function`` definitions are

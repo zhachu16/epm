@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { AppState } from "../api/types";
-import { buildTree, countLeaves, type TreeNode } from "../lib/tree";
+import { buildTree, CLOSED_AT_FIRST, countLeaves, type TreeNode } from "../lib/tree";
 import { type TabKind, useStore } from "../store";
 
 const NEW_KINDS: [TabKind, string][] = [
@@ -26,7 +26,7 @@ function existing(state: AppState, kind: TabKind): string[] {
 
 export function Explorer({ state }: { state: AppState }) {
   const [query, setQuery] = useState("");
-  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(CLOSED_AT_FIRST));
   const tree = useMemo(() => buildTree(state, query.trim()), [state, query]);
   const { open, selected, log } = useStore();
 
@@ -55,7 +55,7 @@ export function Explorer({ state }: { state: AppState }) {
       const isOpen = query !== "" || !closed.has(node.id);
       return (
         <div key={node.id}>
-          <div className={`tree-row ${depth === 0 ? "section" : ""}`} style={pad} onClick={() => toggle(node.id)}>
+          <div className={`tree-row ${depth === 0 ? "section" : ""}`} style={pad} onClick={() => toggle(node.id)} data-testid={`explorer-section-${node.id}`}>
             <span className="chev">{isOpen ? "▾" : "▸"}</span>
             <span className="label">{node.label}</span>
             <span className="count">{countLeaves(node.children)}</span>
@@ -68,7 +68,7 @@ export function Explorer({ state }: { state: AppState }) {
     return (
       <div
         key={node.id}
-        className={`tree-row ${active ? "active" : ""}`}
+        className={`tree-row ${active ? "active" : ""} ${node.kind ? "" : "inert"}`}
         style={pad}
         title={node.hint}
         onClick={() => node.kind && node.name && open(node.kind, node.name)}

@@ -2,6 +2,7 @@ import type { AppState, MetricInfo } from "../api/types";
 import { formatNumber, headline, seriesEntries } from "../lib/format";
 import { type Selection, type TabKind, useStore } from "../store";
 import { ActionPanel } from "./ActionPanel";
+import { MetricLink } from "./MetricLink";
 import { Sparkline } from "./Sparkline";
 
 export function Inspector({ state }: { state: AppState }) {
@@ -20,17 +21,6 @@ export function Inspector({ state }: { state: AppState }) {
         )}
       </div>
     </div>
-  );
-}
-
-function MetricLink({ name, lag }: { name: string; lag?: number | null }) {
-  const open = useStore((s) => s.open);
-  const note = lag === undefined || lag === 0 ? null : lag === null ? "all" : lag === 1 ? "prev" : `t-${lag}`;
-  return (
-    <span className="link" onClick={() => open("metric", name)} title={note === "all" ? "reads the whole series" : undefined}>
-      {name}
-      {note && <span className="lag">{note}</span>}
-    </span>
   );
 }
 
