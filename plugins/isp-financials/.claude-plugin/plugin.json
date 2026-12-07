@@ -1,0 +1,16 @@
+{
+  "name": "isp-financials",
+  "version": "0.1.0",
+  "description": "Populate ISP financial reporting working copies in EPM Alpha from published accounts, calibrated to last year's ISP result when supplied. Uses the epm MCP connector.",
+  "author": {
+    "name": "Andy"
+  },
+  "keywords": [
+    "isp",
+    "financials",
+    "credit",
+    "epm",
+    "financial-model"
+  ],
+  "repository": "https://github.com/zhachu16/epm"
+}

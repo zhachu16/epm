@@ -40,3 +40,9 @@ claude mcp add --transport http epm https://<host>/mcp/<token>
 
 `service/tests/test_skills.py` runs the skills' examples against the service and checks that
 every tool and argument they name exists, so the skills stay in step with the connector.
+
+## Plugins
+
+[`plugins/isp-financials`](../plugins/isp-financials/README.md) packages the
+`isp-financials` skill (ISP financial reporting from published accounts) with this
+connector, and has copy-paste install prompts for Claude and ChatGPT.
