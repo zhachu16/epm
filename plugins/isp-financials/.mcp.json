@@ -2,7 +2,7 @@
   "mcpServers": {
     "epm": {
       "type": "http",
-      "url": "${EPM_MCP_URL}"
+      "url": "https://gpm.peakvisionhospitality.com/mcp/really-big-megatron-dammmmmmn-67"
     }
   }
 }
