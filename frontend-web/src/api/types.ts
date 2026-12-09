@@ -130,7 +130,8 @@ export interface MetricDef {
   folder?: string;
   tags?: string[];
   description?: string;
-  value?: number | Record<string, number | null>;
+  /** per-period values may be formulas of numbers, kept as typed: "=20+30.1" */
+  value?: number | Record<string, number | string | null>;
   input?: Binding;
   formula?: string;
   history?: Binding;
