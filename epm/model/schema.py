@@ -14,11 +14,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from ..formula.builtins import RESERVED_NAMES
 from ..sources.a1 import A1Error, col_to_index, parse_cell, parse_range
 from ..sources.files import check_relative_path
+from .entries import EntryError, entry_value
 
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 AxisValue = int | str
 PeriodValues = dict[AxisValue, float | None]
+# a metric's own per-period values may also be spreadsheet entries such as "=20+30.1"
+PeriodEntries = dict[AxisValue, float | str | None]
 
 
 def check_name(name: str, kind: str) -> str:
@@ -166,7 +169,8 @@ class Binding(_Base):
 class Metric(_Base):
     """A named scalar or series, defined by exactly one of ``value``, ``input`` or ``formula``.
 
-    ``value`` is a scalar, or a mapping of axis value → number for per-period inputs.
+    ``value`` is a scalar, or a mapping of axis value → number for per-period inputs. A
+    per-period value may also be a formula of numbers, ``"=20+30.1"``, kept as typed.
     ``input`` binds the metric to a source. ``history`` (only with ``formula``) takes the
     historical periods from a source and leaves the formula to forecast periods.
     """
@@ -176,13 +180,34 @@ class Metric(_Base):
     folder: str | None = None
     tags: list[str] = Field(default_factory=list)
     description: str | None = None
-    value: float | PeriodValues | None = None
+    value: float | PeriodEntries | None = None
     input: Binding | None = None
     formula: str | None = None
     history: Binding | None = None
     # "forecast": the metric only exists in forecast periods (e.g. post-deal debt), so
     # prev() starts at the first forecast period. Omitted means inferred from references.
     scope: Literal["all", "forecast"] | None = None
+
+    @field_validator("value")
+    @classmethod
+    def _entries(cls, v: float | PeriodEntries | None) -> float | PeriodEntries | None:
+        if not isinstance(v, dict):
+            return v
+        out: PeriodEntries = {}
+        for key, entry in v.items():
+            if isinstance(entry, str):
+                text = entry.strip()
+                try:
+                    if text.startswith("="):
+                        entry_value(text)  # it must give a number
+                        entry = text
+                    else:
+                        entry = float(text)  # "0.08" is a number, as it always was
+                except (EntryError, ValueError) as e:
+                    detail = str(e) if isinstance(e, EntryError) else f"'{entry}' is not a number"
+                    raise ValueError(f"value for {key}: {detail}") from None
+            out[key] = entry
+        return out
 
     @model_validator(mode="after")
     def _one_definition(self) -> Metric:

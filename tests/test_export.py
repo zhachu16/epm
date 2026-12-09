@@ -134,6 +134,27 @@ def test_an_arithmetic_chain_becomes_one_formula_on_numbers():
     assert written["a"] == [1.5]  # an input is a number
 
 
+def test_values_typed_as_formulas_are_written_as_typed():
+    ws = make(
+        {
+            "a": {"value": {"2023": "=20+30.1", "2024": 5, "2025": "= 2*(3+4)"}},
+            "b": {"formula": "a * 2"},
+        }
+    )
+    written, stored = exported(ws)
+    assert written["a"] == ["=20+30.1", 5, "=2*(3+4)", None]
+    assert stored["a"] == [50.1, 5, 14, None]
+    # a chain down to the numbers goes down to what was typed
+    assert written["b"] == ["=(20+30.1)*2", "=5*2", "=(2*(3+4))*2", None]
+    assert stored["b"] == [100.2, 10, 28, None]
+
+    # a run that overrides the value writes the number it used
+    inliner = Inliner(ws.engine, ws.run({"a": {"2023": 7.0, "2024": 5, "2025": 14}}))
+    assert inliner.formula("a", 0) is None and inliner.number("a", 0) == 7
+    assert inliner.formula("a", 2) == "=2*(3+4)"
+    assert inliner.formula("b", 0) == "=7*2"
+
+
 CSV = b"fy,revenue,cogs\n2023,100,60\n2024,110,66\n"
 
 

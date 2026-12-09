@@ -118,7 +118,9 @@ test("takes a spreadsheet formula as a per-period value", async ({ page }) => {
   await expect(page.getByTestId("metric-period-result-2025")).toHaveText("= 0.09");
   await page.getByTestId("save").click();
   await expect(page.getByTestId("editor-errors")).toBeHidden();
-  await expect(cell).toHaveValue("0.09");
+  // kept as typed, so the Excel export writes it back as a formula
+  await expect(cell).toHaveValue("=0.05+0.04");
+  await expect(page.getByTestId("metric-period-result-2025")).toHaveText("= 0.09");
 
   await page.getByTestId("undo").click();
   await expect(cell).toHaveValue("0.08");

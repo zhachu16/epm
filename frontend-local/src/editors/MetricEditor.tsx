@@ -82,11 +82,14 @@ function toFields(form: Form): Record<string, unknown> {
   } else if (form.mode === "value") {
     fields.value = Number(form.value);
   } else if (form.mode === "values") {
-    // "=20+30.1" is saved as its value: the model stores numbers
+    // a formula such as "=20+30.1" is saved as typed, so the Excel export can write it back
     fields.value = Object.fromEntries(
       Object.entries(form.values).flatMap(([k, v]) => {
         const r = evaluateEntry(v);
-        return "value" in r && r.value !== null ? [[k, r.value]] : [];
+        if (!("value" in r) || r.value === null) return [];
+        if (isFormulaEntry(v)) return [[k, v.trim()]];
+        const n = Number(v);
+        return [[k, Number.isFinite(n) ? n : `=${v.trim()}`]]; // "20+30" is "=20+30"
       }),
     );
   } else {
