@@ -49,6 +49,7 @@ from ..formula.shapes import Shape, describe, join
 from ..formula.units import ANY, CONFLICT, Unit, UnitIssue, infer_unit, unit_key
 from ..formula.units import join as join_units
 from ..functions import FunctionRuntime, FunctionSpec, discover
+from ..model.entries import entry_value, parse_entry
 from ..model.schema import Binding, Check, Metric, Model
 from ..sources import DirectoryFiles, FileProvider, SourceError, SourceLoader
 from .cache import StepEntry, ValueCache
@@ -78,6 +79,8 @@ class CompiledMetric:
     evaluator: Evaluator | None = None
     point: Binder | None = None  # period-by-period form, for recurrences
     constant: Any = None
+    # per-period values typed as formulas ("=20+30.1"), by axis position, for the export
+    entries: dict[int, Node] = field(default_factory=dict)
     error: Diagnostic | None = None
 
 
@@ -508,6 +511,9 @@ class Engine:
             except KeyError:
                 bad.append(key)
                 continue
+            if isinstance(v, str):
+                cm.entries[pos] = parse_entry(v)
+                v = entry_value(v)
             data[pos] = np.nan if v is None else v
         if bad:
             self._fail(

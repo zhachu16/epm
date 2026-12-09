@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { AppState, MetricDef } from "../api/types";
 import { MetricLink } from "../components/MetricLink";
 import { ValuesTable } from "../components/ValuesTable";
+import { evaluateEntry, isFormulaEntry } from "../lib/arith";
 import { ActionBar, errorsOf, RenameDelete, useDraft, useUpsert } from "./common";
 import { FormulaInput } from "./FormulaInput";
 
@@ -51,6 +52,15 @@ function toForm(def: MetricDef | undefined): Form {
 
 const optional = (v: string) => (v.trim() === "" ? null : v.trim());
 
+/** Messages for per-period entries that are neither a number nor a formula of numbers. */
+function entryErrors(form: Form): string[] {
+  if (form.mode !== "values") return [];
+  return Object.entries(form.values).flatMap(([period, text]) => {
+    const r = evaluateEntry(text);
+    return "error" in r ? [`${period}: "${text.trim()}" is not a number or a formula of numbers (${r.error})`] : [];
+  });
+}
+
 function toFields(form: Form): Record<string, unknown> {
   const fields: Record<string, unknown> = {
     formula: null,
@@ -72,10 +82,15 @@ function toFields(form: Form): Record<string, unknown> {
   } else if (form.mode === "value") {
     fields.value = Number(form.value);
   } else if (form.mode === "values") {
+    // a formula such as "=20+30.1" is saved as typed, so the Excel export can write it back
     fields.value = Object.fromEntries(
-      Object.entries(form.values)
-        .filter(([, v]) => v.trim() !== "")
-        .map(([k, v]) => [k, Number(v)]),
+      Object.entries(form.values).flatMap(([k, v]) => {
+        const r = evaluateEntry(v);
+        if (!("value" in r) || r.value === null) return [];
+        if (isFormulaEntry(v)) return [[k, v.trim()]];
+        const n = Number(v);
+        return [[k, Number.isFinite(n) ? n : `=${v.trim()}`]]; // "20+30" is "=20+30"
+      }),
     );
   } else {
     fields.input = {
@@ -102,6 +117,11 @@ export function MetricEditor({ state, name }: { state: AppState; name: string })
   const periods = (axisName && state.model.axes?.[axisName]?.values.map(String)) || [];
 
   const submit = async (mode: "commit" | "dry_run" | "propose") => {
+    const invalid = entryErrors(form);
+    if (invalid.length) {
+      setErrors(invalid);
+      return;
+    }
     expectSave(mode === "commit");
     const result = await upsert(toFields(form), mode);
     if (!result.committed) expectSave(false);
@@ -175,20 +195,34 @@ export function MetricEditor({ state, name }: { state: AppState; name: string })
           <>
             <label>Values</label>
             <div className="row">
-              {periods.map((p) => (
-                <label key={p} style={{ display: "flex", flexDirection: "column", gap: 2, width: 92 }}>
-                  <span className="muted" style={{ fontSize: 11 }}>
-                    {p}
-                  </span>
-                  <input
-                    className="input"
-                    type="number"
-                    step="any"
-                    value={form.values[p] ?? ""}
-                    onChange={(e) => set("values", { ...form.values, [p]: e.target.value })}
-                  />
-                </label>
-              ))}
+              {periods.map((p) => {
+                const text = form.values[p] ?? "";
+                const entry = evaluateEntry(text);
+                const bad = "error" in entry;
+                return (
+                  <label key={p} style={{ display: "flex", flexDirection: "column", gap: 2, width: 92 }}>
+                    <span className="muted" style={{ fontSize: 11 }}>
+                      {p}
+                    </span>
+                    <input
+                      className="input"
+                      type="text"
+                      inputMode="decimal"
+                      value={text}
+                      title={bad ? entry.error : "a number, or a formula such as =20+30.1"}
+                      aria-invalid={bad}
+                      style={bad ? { borderColor: "var(--error)" } : undefined}
+                      onChange={(e) => set("values", { ...form.values, [p]: e.target.value })}
+                      data-testid={`metric-period-${p}`}
+                    />
+                    {isFormulaEntry(text) && "value" in entry && entry.value !== null && (
+                      <span className="muted" style={{ fontSize: 11 }} data-testid={`metric-period-result-${p}`}>
+                        = {entry.value.toLocaleString(undefined, { maximumFractionDigits: 10 })}
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
             </div>
           </>
         )}
