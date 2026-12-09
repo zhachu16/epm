@@ -59,7 +59,7 @@ in `data`, under a name such as `inputs/budget.csv`:
 
 | Field | Example | Notes |
 | --- | --- | --- |
-| `value` | `0.25`, `{"2026": 0.08, "2027": 0.07}` | A scalar, or values per period. |
+| `value` | `0.25`, `{"2026": 0.08, "2027": 0.07}` | A scalar, or values per period. A per-period value may be a formula of numbers such as `"=0.05+0.03"` (`+ - * /` and brackets), kept as typed and exported to Excel as that formula. |
 | `input` | `{"source": "deal", "cell": "B2"}`, `{"source": "ops", "item": "volume"}` | A cell, or a row/column of a source file. `scale` multiplies. |
 | `formula` | `"prev(cash, init=minimum_cash) + fcf"` | See formulas below. |
 | `history` | `{"source": "is", "item": "Revenue"}` | Historical periods of a formula metric; the formula fills the forecast. |

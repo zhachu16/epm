@@ -26,7 +26,23 @@ Two modes: **pretraining** (calibrate to last year's ISP result, then fill the l
 - **SOURCE line, nothing else.** On each populated metric in the copy, replace the template's `SOURCE: report title; page; line label; Excel formula.` with one line per year:
   `SOURCE FY<year>: <report title>; p.<page>; "<line label>"; =<Excel formula>`
   The Excel formula shows the source amounts, e.g. `=1234.5+67.8-12.0`. For calculated metrics, use the formula of the upstream values. No links, entity, note numbers or narrative.
+- **Per-period entries are Excel formulas.** Enter each input as a `value` per period, and write every year's value as its SOURCE line's Excel formula, as text:
+  `{"2023": "=1234.5+67.8-12.0", "2024": "=1301.2+70.4"}`. A single amount is `"=1234.5"`; a unit change goes inside it, `"=(1234.5+67.8)/1000"`. Only numbers, `+ - * /` and brackets: no cell references or functions such as `SUM`. epm calculates with the result, the web app shows the formula as typed, and the Excel export writes the cell as that formula, carried in brackets into every arithmetic row that reads it.
+- **Where it doesn't apply.** Calculated metrics stay `formula` metrics over other metrics, never numbers typed in. A not-disclosed input is the number `0`.
+- **Every year in one `value`.** `update` replaces `value` whole, so when you change one year, send the other years' entries unchanged with it.
 - **Not disclosed:** enter 0 and write `not disclosed` in place of the line label. Do not invent figures.
+
+A populated input, for example (keep the template's own unit, folder and description, and
+replace only its SOURCE line):
+
+```json
+{
+  "label": "Revenue FY2023-FY2024 from the annual reports",
+  "ops": [
+    {"op": "update", "kind": "metric", "name": "revenue", "set": {"value": {"2023": "=1234.5+67.8-12.0", "2024": "=1301.2+70.4"}, "description": "<the template's description, with its SOURCE line replaced by:>\nSOURCE FY2023: Annual Report 2023; p.45; \"Revenue from contracts with customers\"; =1234.5+67.8-12.0\nSOURCE FY2024: Annual Report 2024; p.47; \"Revenue from contracts with customers\"; =1301.2+70.4"}}
+  ]
+}
+```
 
 ### Choose the mode
 
@@ -42,7 +58,7 @@ Two modes: **pretraining** (calibrate to last year's ISP result, then fill the l
 5. **Fix the copy until it matches.** Anything in the copy may change: remap or reclassify inputs, use the mapping rows, change formulas, add metrics or rows. Never touch the template. Commit each fix as a labelled batch and recompare.
 6. **Gaps.** If a row still doesn't match after reasonable effort, add `GAP FY<year>: model <x> vs result <y>` to that metric's description and carry on.
 7. **Record the convention.** On every metric whose mapping or formula changed, add `CONVENTION: <what is included/excluded, which source lines, any formula change>`. These lines are the analyst's convention for this company.
-8. **Fill the latest year** from the latest financials, applying every CONVENTION line the same way (same lines, same reclassifications, same formulas).
+8. **Fill the latest year** from the latest financials, applying every CONVENTION line the same way (same lines, same reclassifications, same formulas), as per-period formula entries sent together with last year's.
 9. **Keep last year at the matched figures**, even if the latest report restates the comparatives.
 10. **Verify:** `validate`, the three reconciliations and the two roll-forward checks. Report the copy link, version, rows matched, GAP rows and CONVENTION lines.
 
