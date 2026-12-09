@@ -104,6 +104,28 @@ test("edits an input with a preview of its effect, then undoes it", async ({ pag
   await expect(page.getByTestId("metric-value")).toHaveValue("0.25");
 });
 
+test("takes a spreadsheet formula as a per-period value", async ({ page }) => {
+  await openApp(page);
+  await openFromExplorer(page, "metric:revenue_growth", "revenue_growth");
+  const cell = page.getByTestId("metric-period-2025");
+  await expect(cell).toHaveValue("0.08");
+
+  await cell.fill("=0.05+");
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("editor-errors")).toContainText("2025");
+
+  await cell.fill("=0.05+0.04");
+  await expect(page.getByTestId("metric-period-result-2025")).toHaveText("= 0.09");
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("editor-errors")).toBeHidden();
+  // kept as typed, so the Excel export writes it back as a formula
+  await expect(cell).toHaveValue("=0.05+0.04");
+  await expect(page.getByTestId("metric-period-result-2025")).toHaveText("= 0.09");
+
+  await page.getByTestId("undo").click();
+  await expect(cell).toHaveValue("0.08");
+});
+
 test("creates a metric, rejects an invalid formula, then deletes it", async ({ page }) => {
   await openApp(page);
   page.once("dialog", (dialog) => dialog.accept("revenue_doubled"));

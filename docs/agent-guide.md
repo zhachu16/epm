@@ -146,7 +146,8 @@ in a loop keeps its `terms`, though it is `complex`.
 `arithmetic` metric becomes a formula on plain numbers, with each arithmetic metric it
 reads written out in brackets in turn: with `a = 1.5`, `b = 2 + 3` and `c = b - a`, the
 cell for `c` holds `=(2+3)-1.5`. A `complex` metric or an input ends the chain as its
-calculated number, as does a history period that comes from a source. The workbook has no
+calculated number, as does a history period that comes from a source; a per-period value
+typed as a formula, `"=20+30.1"`, is written as that formula. The workbook has no
 cell references and does not recalculate the model; change the model and export again.
 The same workbook is behind **Export** in the app and `export_project` with
 `format="xlsx"` on the hosted service.
@@ -215,7 +216,7 @@ Operations apply in order, so a batch can create a metric and then use it.
 
 | Field | Example | Notes |
 | --- | --- | --- |
-| `value` | `0.25`, `{"2025": 0.08, "2026": 0.07}` | A scalar, or values per period. |
+| `value` | `0.25`, `{"2025": 0.08, "2026": "=0.05+0.02"}` | A scalar, or values per period. A per-period value may be a formula of numbers (`=` then `+ - * /` and brackets), kept as typed. |
 | `input` | `{"source": "deal", "cell": "B2"}`, `{"source": "ops", "item": "volume"}` | A cell, or a series (`item` is the row or column label). `scale` multiplies, e.g. `0.001`. |
 | `formula` | `"prev(cash, init=minimum_cash) + fcf"` | See [formulas](#formulas). |
 | `history` | `{"source": "is", "item": "Revenue"}` | Historical periods of a formula metric. |

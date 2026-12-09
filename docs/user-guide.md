@@ -323,7 +323,8 @@ numbers behind it, traced through every arithmetic metric it reads: with `a = 1.
 `b = 2 + 3` and `c = b - a`, the cell for `c` holds `=(2+3)-1.5`. A metric that calls a
 function (`prev`, `where`, `irr`, a custom function), compares values, or is part of a
 recurrence or a circularity is written as its calculated number, as are inputs and history
-periods.
+periods. A per-period value typed as a formula of numbers, such as `=20+30.1`, is written as
+that formula, and the chains that read it carry it in brackets.
 
 ```bash
 curl -s -o returns.xlsx "$EPM/api/projects/$PROJECT/export?format=xlsx&table=returns"

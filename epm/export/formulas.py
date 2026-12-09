@@ -3,7 +3,8 @@
 ``c = b - a``, ``b = 2 + 3``, ``a = 1.5`` gives ``=(2+3)-1.5`` for ``c``: every arithmetic
 metric on the way is replaced by its own expression, in brackets, down to the numbers. A
 metric that is not plain arithmetic (see :mod:`epm.engine.relations`), or whose value in
-that period does not come from its formula, ends the chain and contributes its number.
+that period does not come from its formula, ends the chain and contributes its number. A
+per-period value typed as a formula of numbers, ``"=20+30.1"``, is written as that formula.
 """
 
 from __future__ import annotations
@@ -189,6 +190,8 @@ class Inliner:
     def _build(self, name: str, position: int | None) -> Piece | None:
         engine = self.engine
         cm = engine.metrics.get(name)
+        if cm is not None and position in cm.entries:
+            return self._entry(cm.entries[position], self.number(name, position))
         if cm is None or engine.relations[name].kind != "arithmetic":
             return None
         if not engine.computed_at(name, position):
@@ -222,4 +225,17 @@ class Inliner:
         if not _close(piece.value, want):
             return None
         # `b = a` is a's own formula, not that formula in brackets
+        return piece.inner if piece.inner is not None else piece
+
+    @staticmethod
+    def _entry(node: Node, want: float | None) -> Piece | None:
+        """A value typed as ``=20+30.1``, unless the run gave it another value (an override)."""
+        if want is None:
+            return None
+        try:
+            piece = render(node, {})
+        except (ArithmeticError, ValueError):
+            return None
+        if not piece.fits or not _close(piece.value, want):
+            return None
         return piece.inner if piece.inner is not None else piece
