@@ -61,8 +61,10 @@ https://github.com/zhachu16/epm/tree/main/plugins/isp-financials
     descriptions only.
   - Every populated metric gets one source line per year: report title; page; line label;
     Excel formula.
-- **reference.md** – the epm tools, operations, formulas and diagnostics (the same file as
-  in [`skills/`](../../skills/README.md)).
+  - Each year's input is entered as that Excel formula of source amounts, e.g.
+    `=1234.5+67.8-12.0`, so the web app shows it as typed and the Excel export writes it
+    as a formula.
+- **reference.md** – the epm tools, operations, formulas and diagnostics.
 - **.mcp.json** – the `epm` connector. Its address comes from the `EPM_MCP_URL`
   environment variable, so no token is stored here.
 
