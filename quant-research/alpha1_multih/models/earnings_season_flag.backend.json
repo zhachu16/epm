@@ -1,0 +1,63 @@
+{
+  "status": "REJECTED",
+  "error": {
+    "code": "NOT_QUALIFIED",
+    "message": "the model does not meet the promotion rule: out-of-sample correlation -0.0029 is below the threshold 0.0100 in magnitude",
+    "detail": {
+      "reasons": [
+        "out-of-sample correlation -0.0029 is below the threshold 0.0100 in magnitude"
+      ],
+      "evidence": {
+        "verified_at": "2026-12-14T15:28:49.628151+00:00",
+        "environment": "alpha1",
+        "market_data_provider": "yfinance",
+        "rule": {
+          "min_oos_corr": 0.01,
+          "min_dates": 60,
+          "min_observations": 300,
+          "max_p_value": 0.05
+        },
+        "horizon_sessions": 5,
+        "trained_through": "2024-12-31",
+        "out_of_sample": {
+          "observations": 47817,
+          "dates": 483,
+          "symbols": 99,
+          "declared_observations": 47817,
+          "first_session": "2025-01-02",
+          "last_session": "2026-12-04",
+          "corr": -0.0028922074,
+          "t_stat": -0.3225659875,
+          "p_value": 0.7477225067,
+          "effective_dates": 97.4,
+          "ic_mean": -0.0031657908,
+          "ic_t": -0.5194639615,
+          "ic_dates": 329,
+          "rank_ic_mean": -0.0699540653,
+          "rmse": 0.0468073953,
+          "rmse_zero": 0.0467944867,
+          "skill": -0.0005517931,
+          "slope": -0.1388288163,
+          "intercept": 0.003279119,
+          "mean_forecast": 0.0,
+          "mean_return": 0.003279119,
+          "declared_share": 1.0
+        },
+        "dates_evaluated": 483,
+        "dates_failed": 0,
+        "seconds": 8.607,
+        "process_limits": [
+          "RLIMIT_CORE",
+          "RLIMIT_CPU",
+          "RLIMIT_AS",
+          "RLIMIT_FSIZE",
+          "RLIMIT_NPROC",
+          "RLIMIT_NOFILE",
+          "SECCOMP"
+        ],
+        "data_sha256": "d7a0ad8be5ef9b9b3daa13a0a2fc3206912f58be29299c091501f4f93bd6e0c7"
+      }
+    }
+  },
+  "environment": "alpha1"
+}

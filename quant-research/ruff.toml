@@ -1,0 +1,4 @@
+# Research scripts for the leap4trading quant models: not part of epm, so the repository's lint
+# and format checks leave them alone. The scripts under models/ are pinned by the hashes in their
+# bundles and must not be reformatted.
+exclude = ["*.py"]

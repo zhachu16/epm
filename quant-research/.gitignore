@@ -1,0 +1,5 @@
+# the research dataset and what is rebuilt from it (get_research_data and the scripts recreate them)
+data.json
+fc/
+*.zip
+*.err

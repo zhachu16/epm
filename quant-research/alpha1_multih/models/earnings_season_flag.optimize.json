@@ -1,0 +1,75 @@
+{
+  "chosen": {
+    "window": 252,
+    "slope": 0.3034474854,
+    "intercept": 0.0
+  },
+  "written_to": "models/earnings_season_flag.params.json",
+  "horizon_sessions": 5,
+  "objective": "corr",
+  "ranked_by": "magnitude: a negative corr counts like a positive one, as in the promotion rule",
+  "best": {
+    "params": {
+      "window": 252
+    },
+    "corr": 0.025321,
+    "blocks": [
+      0.013021,
+      0.065526,
+      0.005696,
+      0.018607
+    ],
+    "blocks_agreeing": 4,
+    "ic_mean": 0.033491,
+    "observations": 48807,
+    "dates_failed": 0,
+    "seconds": 4.63
+  },
+  "calibration": {
+    "mode": "slope",
+    "slope": 0.3034474854,
+    "intercept": 0.0,
+    "fitted_on": "the tuning period, signal run with slope 1 and intercept 0"
+  },
+  "tuning_period": {
+    "first_session": "2022-12-06",
+    "last_session": "2024-12-23",
+    "dates": 515,
+    "trained_through": "2024-12-31",
+    "declared_share": 1.0
+  },
+  "candidates_tried": 1,
+  "candidates_failed": 0,
+  "score_spread": {
+    "best": 0.025321,
+    "median": 0.025321,
+    "worst": 0.025321
+  },
+  "top": [
+    {
+      "params": {
+        "window": 252
+      },
+      "corr": 0.025321,
+      "blocks": [
+        0.013021,
+        0.065526,
+        0.005696,
+        0.018607
+      ],
+      "blocks_agreeing": 4,
+      "ic_mean": 0.033491,
+      "observations": 48807,
+      "dates_failed": 0,
+      "seconds": 4.63
+    }
+  ],
+  "speed": {
+    "seconds_per_date": 0.009,
+    "dates_per_update": 257,
+    "seconds_per_update": 2.31,
+    "allowed_seconds": 30.0,
+    "ok": true
+  },
+  "caution": "the best of 1 candidates is flattered by the search itself. Prefer a choice that is good on most blocks and close to its neighbours over an isolated peak; the holdout decides."
+}

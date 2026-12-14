@@ -1,0 +1,63 @@
+{
+  "status": "REJECTED",
+  "error": {
+    "code": "NOT_QUALIFIED",
+    "message": "the model does not meet the promotion rule: out-of-sample correlation 0.0852 meets the threshold in magnitude, but the evidence is too thin to tell it from chance: a model with no skill gets this far from zero 32% of the time on this much data (at most 5% is accepted; the 446 dates are worth about 12 independent ones)",
+    "detail": {
+      "reasons": [
+        "out-of-sample correlation 0.0852 meets the threshold in magnitude, but the evidence is too thin to tell it from chance: a model with no skill gets this far from zero 32% of the time on this much data (at most 5% is accepted; the 446 dates are worth about 12 independent ones)"
+      ],
+      "evidence": {
+        "verified_at": "2026-12-14T15:28:43.078664+00:00",
+        "environment": "alpha1",
+        "market_data_provider": "yfinance",
+        "rule": {
+          "min_oos_corr": 0.01,
+          "min_dates": 60,
+          "min_observations": 300,
+          "max_p_value": 0.05
+        },
+        "horizon_sessions": 42,
+        "trained_through": "2024-12-31",
+        "out_of_sample": {
+          "observations": 44154,
+          "dates": 446,
+          "symbols": 99,
+          "declared_observations": 44154,
+          "first_session": "2025-01-02",
+          "last_session": "2026-10-13",
+          "corr": 0.0852085329,
+          "t_stat": 1.032797699,
+          "p_value": 0.3246974359,
+          "effective_dates": 11.5952380952,
+          "ic_mean": 0.0614072089,
+          "ic_t": 4.6953008051,
+          "ic_dates": 446,
+          "rank_ic_mean": -0.0195532756,
+          "rmse": 0.1458982302,
+          "rmse_zero": 0.1462308852,
+          "skill": 0.0045445484,
+          "slope": 0.6710479987,
+          "intercept": 0.0278359801,
+          "mean_forecast": -0.0002979237,
+          "mean_return": 0.027636059,
+          "declared_share": 1.0
+        },
+        "dates_evaluated": 446,
+        "dates_failed": 0,
+        "seconds": 4.241,
+        "process_limits": [
+          "RLIMIT_CORE",
+          "RLIMIT_CPU",
+          "RLIMIT_AS",
+          "RLIMIT_FSIZE",
+          "RLIMIT_NPROC",
+          "RLIMIT_NOFILE",
+          "SECCOMP"
+        ],
+        "data_sha256": "d7a0ad8be5ef9b9b3daa13a0a2fc3206912f58be29299c091501f4f93bd6e0c7"
+      }
+    }
+  },
+  "environment": "alpha1"
+}

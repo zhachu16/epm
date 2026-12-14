@@ -1,0 +1,56 @@
+{
+  "qualifies": false,
+  "reasons": [
+    "out-of-sample correlation 0.0009 is below the threshold 0.0100 in magnitude"
+  ],
+  "rule": {
+    "max_p_value": 0.05,
+    "min_dates": 60,
+    "min_observations": 300,
+    "min_oos_corr": 0.01
+  },
+  "threshold": 0.01,
+  "horizon_sessions": 21,
+  "sign": "positive: the forecasts move with realised returns",
+  "chance": "a model with no skill gets a correlation this far from zero, of either sign, about 96% of the time on this much data; the 467 dates are worth about 65 independent ones",
+  "out_of_sample": {
+    "observations": 46233,
+    "dates": 467,
+    "symbols": 99,
+    "declared_observations": 46233,
+    "first_session": "2025-01-02",
+    "last_session": "2026-11-11",
+    "corr": 0.000907,
+    "t_stat": 0.048772,
+    "p_value": 0.961252,
+    "effective_dates": 65.411543,
+    "ic_mean": -0.003325,
+    "ic_t": -0.465518,
+    "ic_dates": 467,
+    "rank_ic_mean": -0.003985,
+    "rmse": 0.097868,
+    "rmse_zero": 0.097798,
+    "skill": -0.00144,
+    "slope": 0.023147,
+    "intercept": 0.013516,
+    "mean_forecast": -1e-06,
+    "mean_return": 0.013516,
+    "declared_share": 1.0
+  },
+  "trained_through": "2024-12-31",
+  "dates_run": 467,
+  "dates_failed": 0,
+  "first_errors": {},
+  "speed": {
+    "seconds_per_date": 0.0053,
+    "dates_per_update": 273,
+    "seconds_per_update": 1.45,
+    "allowed_seconds": 30.0,
+    "ok": true
+  },
+  "lookahead_check": "passed",
+  "holdout_looks": 4,
+  "models_tried_on_this_holdout": 4,
+  "journal": "data.journal.jsonl",
+  "note": "the backend repeats this test on its own data when the model is registered; its result decides"
+}

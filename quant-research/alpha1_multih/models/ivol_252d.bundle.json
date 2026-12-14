@@ -1,0 +1,21 @@
+{
+  "manifest": {
+    "author": "leap4-quant-research round 11",
+    "context_symbols": [
+      "SPY"
+    ],
+    "description": "Standard deviation of the market-model residual (daily returns on SPY, 252 sessions), standardised across the basket per date and clipped at 3; forecast = slope * 0.01 * z over 42 sessions.",
+    "horizon_sessions": 42,
+    "hypothesis": "Idiosyncratic volatility is related to the next 42-session return across the basket. On the tuning period (2022-12..2024-10) higher IVOL went with higher returns (corr +0.17), the opposite of the published low-volatility effect; the relation follows the market's direction.",
+    "lookback_sessions": 253,
+    "name": "ivol_252d",
+    "trained_through": "2024-12-31"
+  },
+  "params": {
+    "intercept": 0.0,
+    "slope": 1.928826809,
+    "window": 252
+  },
+  "script": "\"\"\"Idiosyncratic volatility. For each stock of the basket: the standard deviation of the residual of a market\nmodel (daily returns on SPY, 252 sessions), standardised across the basket on the date and clipped at +/-3.\nForecast = intercept + slope * 0.01 * z. Context: SPY. Lookback 253.\"\"\"\n\nimport numpy as np\nimport pandas as pd\n\nSCALE = 0.01\n\n\ndef _zscore(values):\n    values = values.replace([np.inf, -np.inf], np.nan).dropna()\n    if len(values) < 10:\n        return values.iloc[0:0]\n    spread = float(values.std(ddof=0))\n    if not spread > 1e-12:\n        return values.iloc[0:0]\n    return ((values - values.mean()) / spread).clip(-3.0, 3.0)\n\n\ndef _market_model(returns, market, window):\n    \"\"\"Beta, IVOL and market-adjusted daily returns over the last `window` returns.\"\"\"\n    r = returns.iloc[-window:]\n    m = market.iloc[-window:]\n    r = r.loc[:, r.notna().all(axis=0)]\n    if len(r) < window or r.shape[1] < 10 or m.isna().any():\n        return None\n    md = (m - m.mean()).to_numpy()\n    rd = (r - r.mean()).to_numpy()\n    beta = (rd.T @ md) / float(md @ md)\n    resid = rd - np.outer(md, beta)\n    names = r.columns\n    adjusted = pd.DataFrame(r.to_numpy() - np.outer(m.to_numpy(), beta), index=r.index, columns=names)\n    return pd.Series(beta, index=names), pd.Series(np.std(resid, axis=0), index=names), adjusted\n\n\ndef predict(data, params):\n    window = int(params.get(\"window\", 252))\n    slope = float(params.get(\"slope\", 1.0))\n    intercept = float(params.get(\"intercept\", 0.0))\n    basket = [s for s in data.basket if s in data.closes.columns]\n    closes = data.closes[basket]\n    if len(closes) < window + 1 or \"SPY\" not in data.closes.columns:\n        return {}\n    returns = closes.pct_change()\n    model = _market_model(returns, data.closes[\"SPY\"].pct_change(), window)\n    if model is None:\n        return {}\n    beta, ivol, adjusted = model\n    z = _zscore(ivol)\n    return {symbol: intercept + slope * SCALE * float(value) for symbol, value in z.items()}\n",
+  "sha256": "7e8a6a320b7608cc212c5afcf844f1b79ff1fc6837a5ad7709f1d20e81fedd94"
+}

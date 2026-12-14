@@ -1,0 +1,76 @@
+{
+  "chosen": {
+    "window": 252,
+    "slope": -0.2401180954,
+    "intercept": 0.0
+  },
+  "written_to": "models/peer_return_5d.params.json",
+  "horizon_sessions": 21,
+  "objective": "corr",
+  "ranked_by": "magnitude: a negative corr counts like a positive one, as in the promotion rule",
+  "best": {
+    "params": {
+      "window": 252
+    },
+    "corr": -0.030272,
+    "blocks": [
+      -0.038508,
+      -0.014831,
+      -0.017155,
+      -0.047323
+    ],
+    "blocks_agreeing": 4,
+    "ic_mean": -0.033981,
+    "observations": 49401,
+    "dates_failed": 0,
+    "seconds": 3.77
+  },
+  "calibration": {
+    "mode": "slope",
+    "slope": -0.2401180954,
+    "intercept": 0.0,
+    "fitted_on": "the tuning period, signal run with slope 1 and intercept 0",
+    "note": "the fitted slope is negative: on the tuning period the signal moved against returns, and the calibrated model states it the other way round. A negative relation is a result like a positive one: judge it by its size and by whether the blocks agree, never by its sign, and do not drop the candidate for it. Say in the report that the sign came out the other way from the hypothesis."
+  },
+  "tuning_period": {
+    "first_session": "2022-12-06",
+    "last_session": "2024-11-29",
+    "dates": 499,
+    "trained_through": "2024-12-31",
+    "declared_share": 1.0
+  },
+  "candidates_tried": 1,
+  "candidates_failed": 0,
+  "score_spread": {
+    "best": 0.030272,
+    "median": 0.030272,
+    "worst": 0.030272
+  },
+  "top": [
+    {
+      "params": {
+        "window": 252
+      },
+      "corr": -0.030272,
+      "blocks": [
+        -0.038508,
+        -0.014831,
+        -0.017155,
+        -0.047323
+      ],
+      "blocks_agreeing": 4,
+      "ic_mean": -0.033981,
+      "observations": 49401,
+      "dates_failed": 0,
+      "seconds": 3.77
+    }
+  ],
+  "speed": {
+    "seconds_per_date": 0.0076,
+    "dates_per_update": 273,
+    "seconds_per_update": 2.06,
+    "allowed_seconds": 30.0,
+    "ok": true
+  },
+  "caution": "the best of 1 candidates is flattered by the search itself. Prefer a choice that is good on most blocks and close to its neighbours over an isolated peak; the holdout decides."
+}
