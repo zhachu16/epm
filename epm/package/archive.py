@@ -127,6 +127,41 @@ def folder_models(folder: str | Path) -> list[str]:
     return names
 
 
+def is_model_json(path: str | Path, limit: int = 16 * 1024**2) -> bool:
+    """Whether ``path`` is a JSON file that holds a valid model (larger files are not read)."""
+    path = Path(path)
+    try:
+        if path.suffix.lower() != ".json" or not path.is_file() or path.stat().st_size > limit:
+            return False
+        _parse_model(path.read_bytes())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def locate_model(path: str | Path) -> Path:
+    """The model a person means by ``path``, as :func:`package_root` gives it.
+
+    ``path`` may name a model's JSON file, a folder with one model, or a ``.epm`` file.
+    Raises ``EpmError`` when it does not exist, or is a folder with no model or several.
+    """
+    path = Path(path).expanduser()
+    if not path.exists():
+        raise EpmError("missing_file", f"'{path}' does not exist")
+    if path.is_dir():
+        models = folder_models(path)
+        if not models:
+            raise EpmError("no_model", f"'{path}' has no model.json or other model JSON file")
+        if len(models) > 1:
+            raise EpmError(
+                "ambiguous_model",
+                f"'{path}' holds several models ({', '.join(models)}): open one of them",
+            )
+        return path.resolve()
+    # a folder's model JSON stands for the folder, with its inputs/ and functions.py
+    return package_root(path.resolve())
+
+
 def package_root(path: str | Path) -> Path:
     """Where the model at ``path`` lives as a package, which is where it is saved and served.
 
