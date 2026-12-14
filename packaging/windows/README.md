@@ -15,7 +15,8 @@ for you.
 
 A window stays open while the model is served and shows its address. Every change is saved
 to the model as you make it; close the window to stop. Opening a model that is already open
-just brings it back up in the browser.
+just brings it back up in the browser. To work on another model, use **Open…** at the top
+of the page: it opens in the same window and tab, in place of the first.
 
 From a terminal:
 

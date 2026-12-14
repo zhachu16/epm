@@ -31,6 +31,7 @@ from ..export import MEDIA_TYPE as XLSX_TYPE
 from ..ops import Op, ops_from_model
 from ..package import EXTENSION, Package, package_bytes
 from ..sources import SourceError
+from .browse import browse
 from .session import Session
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
@@ -69,6 +70,10 @@ class SweepRequest(BaseModel):
 
 class CliRequest(BaseModel):
     argv: list[str]
+
+
+class OpenRequest(BaseModel):
+    path: str = Field(min_length=1)
 
 
 def _host(value: str) -> str:
@@ -170,6 +175,11 @@ def create_app(
     @app.get("/api/state")
     def state() -> dict[str, Any]:
         return session.snapshot()
+
+    @app.get("/api/browse")
+    def browse_folder(path: str | None = None) -> dict[str, Any]:
+        """A folder's subfolders and models, for the Open dialog; the open model's by default."""
+        return browse(path if path else session.path.parent)
 
     @app.get("/api/trace/{name}")
     def trace(name: str, direction: str = "upstream", depth: int | None = None) -> dict[str, Any]:
@@ -304,6 +314,12 @@ def create_app(
             result = session.ws.run_analysis(name)
         session.log("info", f"analysis '{name}': {len(result.sweep.rows)} scenarios")
         return clean(result.to_dict())
+
+    @app.post("/api/open")
+    def open_model(body: OpenRequest) -> dict[str, Any]:
+        """Serve another model in this session, in place of the open one."""
+        path = session.open(body.path)
+        return {"ok": True, "path": str(path), "version": session.ws.version}
 
     @app.post("/api/cli")
     def cli(body: CliRequest) -> dict[str, Any]:

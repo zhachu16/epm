@@ -119,6 +119,7 @@ interface Store {
   setJsonView: (id: string, json: boolean) => void;
   setConnected: (connected: boolean) => void;
   renameTab: (kind: TabKind, from: string, to: string) => void;
+  reset: () => void;
 }
 
 export const tabId = (kind: TabKind, name: string) => `${kind}:${name}`;
@@ -130,20 +131,25 @@ function follow(tabs: Tab[], id: string | null): { selected?: Selection | null }
   return { selected: inspectable(tab.kind) ? { kind: tab.kind, name: tab.name } : null };
 }
 
+/** What belongs to the open model, and starts afresh when another one is opened. */
+const perModel = {
+  tabs: [] as Tab[],
+  active: null as string | null,
+  selected: null as Selection | null,
+  preview: null as Preview | null,
+  collapsed: [] as string[],
+  positions: {} as Record<string, Point>,
+  editorActions: null as EditorActions | null,
+  jsonView: {} as Record<string, boolean>,
+  graphInitialised: false,
+  highlighted: null as string | null,
+  started: false,
+};
+
 export const useStore = create<Store>((set) => ({
-  tabs: [],
-  active: null,
-  selected: null,
+  ...perModel,
   bottom: "changes",
   logs: [],
-  preview: null,
-  collapsed: [],
-  positions: {},
-  editorActions: null,
-  jsonView: {},
-  graphInitialised: false,
-  highlighted: null,
-  started: false,
   connected: false,
   open: (kind, name) =>
     set((s) => {
@@ -224,4 +230,7 @@ export const useStore = create<Store>((set) => ({
         highlighted: kind === "metric" && s.highlighted === from ? to : s.highlighted,
       };
     }),
+  // Another model is open: its tabs, selection and graph layout start from nothing. The
+  // log and the bottom panel stay, so what happened before is still there to read.
+  reset: () => set({ ...perModel, bottom: "changes" }),
 }));

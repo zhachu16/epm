@@ -362,10 +362,34 @@ export interface TerminalResult {
 }
 
 export interface ServerEvent {
-  type: "hello" | "model_changed" | "history_changed" | "pending_changed" | "log";
+  type: "hello" | "model_changed" | "model_opened" | "history_changed" | "pending_changed" | "log";
   at?: number;
   version?: number;
   source?: string;
+  path?: string; // model_opened: the model the session serves now
   level?: string;
   message?: string;
+}
+
+/** One entry of a folder the Open dialog lists (``GET /api/browse``). */
+export interface BrowseEntry {
+  name: string;
+  path: string;
+  kind: "folder" | "archive" | "model"; // archive: a .epm file; model: a model's JSON file
+  model?: boolean; // a folder with a model.json, which opens as that model
+}
+
+export interface BrowseResult {
+  path: string;
+  parent: string | null;
+  home: string;
+  roots: string[]; // drives on Windows, else "/"
+  entries: BrowseEntry[];
+  truncated: boolean;
+}
+
+export interface OpenResult {
+  ok: boolean;
+  path: string;
+  version: number;
 }

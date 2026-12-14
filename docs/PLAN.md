@@ -313,11 +313,17 @@ diagnostics, history and pending in one snapshot), `GET /api/trace/{name}`,
 `PUT /api/model` and `PUT /api/functions` (whole-file edits, diffed into ops),
 `PUT /api/files/{path}` (an input file, as an op), `GET /api/export?format=epm|xlsx`,
 `POST /api/pending/{id}/commit|reject`, `POST /api/undo`, `/api/redo`,
-`/api/rollback/{id}`, `POST /api/run`, `/api/sweep`, `/api/analyses/{name}/run` and
-`POST /api/cli`.
+`/api/rollback/{id}`, `POST /api/run`, `/api/sweep`, `/api/analyses/{name}/run`,
+`POST /api/cli`, and `GET /api/browse?path=` with `POST /api/open` (the UI's **Open…**).
 
-- **Live updates.** A websocket at `/api/events` pushes `model_changed` and log events. A
-  file watcher reloads the model when it changes on disk outside the session.
+- **Opening another model.** `POST /api/open` takes a path as `fm serve` does and serves that
+  model in place of the open one, in the same process and port: the open model is saved,
+  its undo history and proposals are dropped, and the lock file moves to the new model.
+  A model another session already serves is refused with its address. `GET /api/browse`
+  lists a folder's subfolders, `.epm` files and model JSON files, so the dialog can pick a
+  path, which a browser's own file picker cannot give.
+- **Live updates.** A websocket at `/api/events` pushes `model_changed`, `model_opened` and
+  log events. A file watcher reloads the model when it changes on disk outside the session.
 - **Terminal.** `/api/terminal` is a websocket that runs `fm` commands only, parsed and
   dispatched in-process. It is not a raw shell.
 

@@ -8,32 +8,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..errors import EpmError
-from ..package import EXTENSION, is_model_file, pack, package_root
+from ..package import is_model_file, package_root
 from .app import create_app, find_frontend
-from .lockfile import base_url, live_session, lock_path, remove_lock, write_lock
-from .session import Session, workspace_snapshot
+from .lockfile import base_url, live_session, lock_path
+from .session import Session, import_model_file, workspace_snapshot
 
 __all__ = ["Session", "create_app", "find_frontend", "serve", "workspace_snapshot"]
-
-
-def _import_model_file(path: Path, announce: Callable[[str], None]) -> Path:
-    """Make an archive from a model's JSON file, and return the archive to serve.
-
-    This is for a JSON file that is not its folder's model (it shares the folder with a
-    model.json, or with other models), so the folder cannot hold its input files and
-    functions, which the app adds. An archive that is already there is never overwritten:
-    it may hold later work.
-    """
-    archive = path.with_suffix(EXTENSION)
-    if archive.exists():
-        raise EpmError(
-            "exists",
-            f"{archive.name} already exists, so {path.name} was not imported again: serve "
-            f"{archive.name}, or remove it first",
-        )
-    pack(path, archive)
-    announce(f"imported {path.name} into {archive.name}; changes are saved there")
-    return archive
 
 
 def serve(
@@ -50,7 +30,7 @@ def serve(
 
     path = package_root(Path(model).resolve())  # a folder's model JSON is served in place
     if is_model_file(path):
-        path = _import_model_file(path, announce)
+        path = import_model_file(path, announce)
     existing = live_session(path)
     if existing is not None:
         raise EpmError("already_serving", f"{path.name} is already served at {base_url(existing)}")
@@ -65,11 +45,11 @@ def serve(
     port = sock.getsockname()[1]
 
     def shutdown() -> None:
-        remove_lock(path, session.token)
+        session.release()  # of the model open now, which the UI may have changed
         session.close()
 
     app = create_app(session, frontend, auth, allowed_hosts={host}, on_shutdown=shutdown)
-    write_lock(path, host, port, session.token)
+    session.claim(host, port)
     url = base_url({"host": host, "port": port})
     announce(f"serving {path.name} at {url}")
     if find_frontend(frontend) is None:

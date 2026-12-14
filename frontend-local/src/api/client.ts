@@ -2,9 +2,11 @@ import type {
   AnalysisResult,
   AppState,
   BatchResult,
+  BrowseResult,
   HistoryEntry,
   ModelJson,
   Op,
+  OpenResult,
   RunResultJson,
   SourcePreview,
   SweepResult,
@@ -69,6 +71,10 @@ export const api = {
   runAnalysis: (name: string) => call<AnalysisResult>("POST", `/api/analyses/${encodeURIComponent(name)}/run`),
   sourcePreview: (name: string) => call<SourcePreview>("GET", `/api/sources/${encodeURIComponent(name)}/preview`),
   /** Add or replace an input file; it is kept under ``inputs/`` in the model's package. */
+  /** A folder's subfolders and models; without a path, the folder of the open model. */
+  browse: (path?: string) => call<BrowseResult>("GET", `/api/browse${path ? `?path=${enc(path)}` : ""}`),
+  /** Serve another model in this session: a model's JSON file, its folder or a .epm file. */
+  open: (path: string) => call<OpenResult>("POST", "/api/open", { path }),
   uploadFile: (name: string, data: Blob) => call<BatchResult>("PUT", `/api/files/${enc(name)}`, undefined, data),
   // a link cannot send the token header, so a download carries it in its address
   exportUrl: ({ format = "epm", table }: ExportOptions = {}) =>

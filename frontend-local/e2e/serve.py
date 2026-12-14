@@ -1,4 +1,4 @@
-"""Serve a scratch copy of the LBO example for the end-to-end tests.
+"""Serve a scratch copy of the LBO example, and a small model beside it, for the e2e tests.
 
 Usage: python e2e/serve.py [PORT]. The copy is removed when the server stops.
 """
@@ -18,6 +18,10 @@ scratch = Path(tempfile.mkdtemp(prefix="epm-e2e-"))
 model = scratch / "lbo"
 ignore = shutil.ignore_patterns("cache", ".epm-session.lock")
 shutil.copytree(ROOT / "examples" / "lbo", model, ignore=ignore)
+# a second model beside it, for the Open dialog
+(scratch / "budget").mkdir()
+fixture = ROOT / "frontend-local" / "e2e" / "fixtures" / "any_file_name.json"
+shutil.copy(fixture, scratch / "budget" / "model.json")
 # uvicorn re-raises the SIGTERM that stopped it; exit normally then so the copy is removed.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 try:

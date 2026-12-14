@@ -13,10 +13,32 @@ from ..cli.output import clean
 from ..engine.results import value_to_dict
 from ..errors import EpmError
 from ..formula.builtins import BUILTINS
+from ..package import EXTENSION, is_model_file, locate_model, pack
 from ..workspace import Workspace
 from .events import EventBus
+from .lockfile import base_url, live_session, remove_lock, write_lock
 
 Snapshot = tuple[int, tuple[str, ...], tuple[str, ...], tuple[str, ...]]
+
+
+def import_model_file(path: Path, announce: Callable[[str], None]) -> Path:
+    """Make an archive from a model's JSON file, and return the archive to serve.
+
+    This is for a JSON file that is not its folder's model (it shares the folder with a
+    model.json, or with other models), so the folder cannot hold its input files and
+    functions, which the app adds. An archive that is already there is never overwritten:
+    it may hold later work.
+    """
+    archive = path.with_suffix(EXTENSION)
+    if archive.exists():
+        raise EpmError(
+            "exists",
+            f"{archive.name} already exists, so {path.name} was not imported again: open "
+            f"{archive.name}, or remove it first",
+        )
+    pack(path, archive)
+    announce(f"imported {path.name} into {archive.name}; changes are saved there")
+    return archive
 
 
 class Session:
@@ -36,8 +58,55 @@ class Session:
         self._signature = self._disk_signature()
         self._stop = threading.Event()
         self._watcher: threading.Thread | None = None
+        self._address: tuple[str, int] | None = None  # where the lock says it is served
 
     # -- lifecycle ---------------------------------------------------------------------
+
+    def claim(self, host: str, port: int) -> None:
+        """Write the lock that sends ``fm`` commands for this model here."""
+        self._address = (host, port)
+        write_lock(self.path, host, port, self.token)
+
+    def release(self) -> None:
+        """Remove our lock, so ``fm`` commands work on the model directly again."""
+        if self._address is not None:
+            remove_lock(self.path, self.token)
+            self._address = None
+
+    def open(self, target: str | Path) -> Path:
+        """Serve another model in place of this one, as if the session had started on it.
+
+        ``target`` is what ``fm serve`` takes, relative to the folder the open model is in.
+        The open model is saved first; its undo history and pending proposals go with it.
+        """
+        target = Path(target).expanduser()
+        if not target.is_absolute():
+            target = self.path.parent / target
+        path = locate_model(target)
+        if path == self.path:
+            return path
+        if is_model_file(path):
+            path = import_model_file(path, lambda message: self.log("info", message))
+        existing = live_session(path)
+        if existing is not None:
+            url = base_url(existing) + "/"
+            raise EpmError("already_serving", f"{path.name} is already open at {url}", url=url)
+        fresh = Workspace.open(path)
+        with self.lock:
+            old = self.ws
+            fresh.version = old.version + 1  # the UI must not take it for a state it has seen
+            with contextlib.suppress(Exception):  # it was saved after every change anyway
+                old.save()
+            old.close()
+            address = self._address
+            self.release()
+            self.ws, self.path = fresh, path
+            self._signature = self._disk_signature()
+            if address is not None:
+                self.claim(*address)
+        self.events.publish({"type": "model_opened", "version": fresh.version, "path": str(path)})
+        self.log("info", f"opened {path}")
+        return path
 
     def start_watching(self, interval: float = 1.0) -> None:
         def loop() -> None:
