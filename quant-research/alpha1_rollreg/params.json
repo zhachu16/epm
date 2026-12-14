@@ -1,0 +1,6 @@
+{
+  "intercept": 0.0,
+  "ridge": 0.0,
+  "slope": -0.2726145038,
+  "train_window": 63
+}
