@@ -286,3 +286,29 @@ table.grid tbody tr td.calc:hover { background: var(--accent-soft); }
 
 /* download links that look like buttons */
 a.btn { text-decoration: none; color: inherit; }
+
+/* the Open dialog */
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; background: rgba(16, 24, 40, 0.35); }
+.modal { width: min(680px, calc(100vw - 32px)); max-height: 78vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.28); }
+.modal-header { display: flex; align-items: center; font-weight: 600; font-size: 14px; }
+.modal-header .spacer { flex: 1; }
+.modal-note { margin: 0; font-size: 12px; }
+.open-path { display: flex; gap: 8px; }
+.open-path .input { flex: 1; }
+.open-error { color: var(--error); font-size: 12px; white-space: pre-wrap; }
+.open-section { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.open-section:last-child { flex: 1; }
+.open-section-title { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.browse-bar { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.browse-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.browse-list { list-style: none; margin: 0; padding: 0; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+.browse-folder { min-height: 120px; flex: 1; }
+.browse-list li { display: flex; align-items: center; gap: 6px; padding-right: 6px; border-bottom: 1px solid var(--border); }
+.browse-list li:last-child { border-bottom: none; }
+.browse-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: none; background: none; cursor: pointer; text-align: left; }
+.browse-item:hover:not(:disabled) { background: var(--panel-2); }
+.browse-item.current .browse-name { color: var(--accent); }
+.browse-icon { color: var(--muted); width: 12px; flex-shrink: 0; text-align: center; }
+.browse-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browse-path { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.browse-empty { padding: 8px; font-size: 12px; }

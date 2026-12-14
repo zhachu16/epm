@@ -92,6 +92,8 @@ and a metric's page links to what it is calculated from and to what uses it. In 
 second click opens it, and a click on the canvas clears the highlight. **Export**
 downloads the model as an `.epm` archive or its tables as an Excel workbook, and
 **Upload…** adds a data file, a functions script or a model's JSON file to the open model.
+**Open…** switches the session to another model, by its path, from the models opened
+before, or by browsing the folders on disk, without stopping the server.
 
 ## Windows: one file
 

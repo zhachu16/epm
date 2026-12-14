@@ -342,7 +342,9 @@ prints the same list from the code.
 `fm serve` holds the model for the web UI. While it runs, a lock file records where:
 `.epm-session.lock` inside a model directory, or `.deal.epm.lock` next to `deal.epm`. `fm`
 commands for that model are then forwarded to the session, so the person sees your changes
-immediately and can undo them.
+immediately and can undo them. The person may switch the session to another model from the
+UI (**Open…**); the lock moves with it, so commands for the first model then run on its
+files directly again.
 
 | Command | Use |
 | --- | --- |

@@ -9,7 +9,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from epm import Workspace
+from epm import EpmError, Workspace
 from epm.cli.routing import forward, split_global
 from epm.server import Session, create_app
 from epm.server.lockfile import live_session, lock_path, read_lock, remove_lock, write_lock
@@ -362,12 +362,12 @@ def test_uploads_are_added_to_an_archive(model, tmp_path):
 
 def test_a_single_model_file_is_imported_into_an_archive(model, tmp_path):
     from epm import EpmError
-    from epm.server import _import_model_file
+    from epm.server.session import import_model_file
 
     source = tmp_path / "any_name.json"
     source.write_text((model / "model.json").read_text())
     said: list[str] = []
-    archive = _import_model_file(source, said.append)
+    archive = import_model_file(source, said.append)
     assert archive == tmp_path / "any_name.epm" and "imported any_name.json" in said[0]
     session = Session(archive)
     try:
@@ -378,7 +378,7 @@ def test_a_single_model_file_is_imported_into_an_archive(model, tmp_path):
     assert Workspace.open(archive).inputs == {"inputs/new.csv": b"a,b\n"}
     assert source.read_text() == (model / "model.json").read_text()  # the file is left alone
     with pytest.raises(EpmError, match="any_name.epm already exists") as e:
-        _import_model_file(source, said.append)
+        import_model_file(source, said.append)
     assert e.value.code == "exists"
 
 
@@ -399,6 +399,108 @@ def test_a_directory_with_its_model_under_another_name(model):
         assert session.ws.model.metrics["tax_rate"].value == 0.2
     finally:
         session.close(save_cache=False)
+
+
+def test_opening_another_model(client, session, model, tmp_path):
+    from epm.package import pack
+
+    other = tmp_path / "deal.epm"
+    pack(model, other)
+    edit = {"ops": [{"op": "update", "kind": "metric", "name": "tax_rate", "set": {"value": 0.3}}]}
+    client.post("/api/batches", json=edit)
+    before = session.ws.version
+    with client.websocket_connect(f"/api/events?token={session.token}") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        r = client.post("/api/open", json={"path": "deal.epm"})  # beside the open model
+        assert r.status_code == 200, r.json()
+        assert r.json() == {"ok": True, "path": str(other), "version": before + 1}
+        event = ws.receive_json()
+        assert {"type": "model_opened", "version": before + 1, "path": str(other)}.items() <= (
+            event.items()
+        )
+    state = client.get("/api/state").json()
+    assert state["path"] == str(other) and state["history"] == []
+    assert state["metrics"]["tax_rate"]["value"]["value"] == 0.25  # packed before the edit
+    assert client.get("/api/health").json()["model"] == str(other)
+    assert on_disk(model).model.metrics["tax_rate"].value == 0.3  # the first one was kept
+    client.post("/api/batches", json=edit)
+    assert on_disk(other).model.metrics["tax_rate"].value == 0.3  # edits go to the new one
+
+    # opening the open model again changes nothing
+    version = session.ws.version
+    assert client.post("/api/open", json={"path": str(other)}).json()["version"] == version
+
+    def error(path):
+        r = client.post("/api/open", json={"path": str(path)})
+        assert r.status_code == 400
+        return r.json()["errors"][0]["code"]
+
+    assert error(tmp_path / "nope.json") == "missing_file"
+    (tmp_path / "empty").mkdir()
+    assert error(tmp_path / "empty") == "no_model"
+    (tmp_path / "bad.json").write_text("{")
+    assert error(tmp_path / "bad.json") == "invalid_model"
+    assert not (tmp_path / "bad.epm").exists()
+    assert session.path == other  # a failed open leaves the model open
+
+
+def test_opening_moves_the_lock(model, tmp_path):
+    from epm.package import pack
+
+    other = tmp_path / "deal.epm"
+    pack(model, other)
+    with ServerThread(model) as srv:
+        srv.session.claim("127.0.0.1", srv.port)
+        assert live_session(model)["port"] == srv.port
+        srv.session.open(other)
+        assert live_session(model) is None and not lock_path(model).exists()
+        assert live_session(other)["port"] == srv.port
+        # fm commands for the new model run in the session; for the old one, on its files
+        r = forward(["-m", str(other), "--json", "metric", "set", "tax_rate", "--value", "0.3"])
+        assert r is not None and r["exit_code"] == 0
+        assert forward(["-m", str(model), "--json", "list"]) is None
+        assert len(srv.session.ws.history) == 1
+        # a model another session serves is not opened twice
+        with ServerThread(model) as second:
+            second.session.claim("127.0.0.1", second.port)
+            with pytest.raises(EpmError, match="already open at") as e:
+                srv.session.open(model)
+            assert e.value.code == "already_serving"
+        srv.session.release()
+    assert not lock_path(other).exists()
+
+
+def test_a_model_json_beside_another_is_imported_when_opened(session, model, tmp_path):
+    folder = tmp_path / "downloads"
+    folder.mkdir()
+    (folder / "model.json").write_text((model / "model.json").read_text())
+    (folder / "deal.json").write_text((model / "model.json").read_text())
+    assert session.open(folder / "model.json") == folder
+    assert session.open(folder / "deal.json") == folder / "deal.epm"
+    assert (folder / "deal.json").exists()  # left alone; the archive holds the work
+
+
+def test_browsing_for_a_model(client, model, tmp_path):
+    from epm.package import pack
+
+    pack(model, tmp_path / "deal.epm")
+    (tmp_path / "loose.json").write_text((model / "model.json").read_text())
+    (tmp_path / "package.json").write_text('{"name": "not a model"}')
+    (tmp_path / "notes").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    listing = client.get("/api/browse").json()  # the open model's folder
+    assert listing["path"] == str(tmp_path) and listing["parent"] == str(tmp_path.parent)
+    assert [(e["name"], e["kind"], e.get("model", False)) for e in listing["entries"]] == [
+        ("lbo", "folder", True),
+        ("notes", "folder", False),
+        ("deal.epm", "archive", False),
+        ("loose.json", "model", False),
+    ]
+    inside = client.get("/api/browse", params={"path": str(model)}).json()
+    assert [e["name"] for e in inside["entries"]] == ["inputs", "model.json"]
+    assert client.get("/api/browse", params={"path": str(model / "model.json")}).json() == inside
+    r = client.get("/api/browse", params={"path": str(tmp_path / "nope")})
+    assert r.status_code == 400 and r.json()["errors"][0]["code"] == "missing_file"
 
 
 # -- CLI forwarding against a real server --------------------------------------------------
