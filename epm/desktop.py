@@ -104,8 +104,7 @@ def resolve_model(arg: str | Path | None, search: list[Path]) -> Path | None:
     first folder in ``search`` that holds one model (model.json, or else one model JSON of
     any name) or exactly one ``.epm`` file is used.
     """
-    from .errors import EpmError
-    from .package import EXTENSION, folder_models, package_root
+    from .package import EXTENSION, folder_models, locate_model
 
     if arg is None:
         for folder in search:
@@ -115,21 +114,7 @@ def resolve_model(arg: str | Path | None, search: list[Path]) -> Path | None:
             if len(found) == 1:
                 return found[0].resolve()
         return None
-    path = Path(arg).expanduser()
-    if not path.exists():
-        raise EpmError("missing_file", f"'{path}' does not exist")
-    if path.is_dir():
-        models = folder_models(path)
-        if not models:
-            raise EpmError("no_model", f"'{path}' has no model.json or other model JSON file")
-        if len(models) > 1:
-            raise EpmError(
-                "ambiguous_model",
-                f"'{path}' holds several models ({', '.join(models)}): open one of them",
-            )
-        return path.resolve()
-    # a folder's model JSON stands for the folder, with its inputs/ and functions.py
-    return package_root(path.resolve())
+    return locate_model(arg)
 
 
 def _choose_file() -> str | None:

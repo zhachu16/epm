@@ -420,3 +420,33 @@ test("adds a data file, a model's JSON and a functions script, each of which can
   await expect(page.getByTestId("checks-pill")).toHaveText("4 checks passing");
   await expect(page.getByTestId("problems-pill")).toHaveText("0 errors · 0 warnings");
 });
+
+test("opens another model without restarting, and comes back to the first from Recent", async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId("open-model").click();
+  const dialog = page.getByTestId("open-dialog");
+  await expect(dialog).toBeVisible();
+  // it lists the folder the open model is in: the model beside it is there
+  await expect(dialog.getByTestId("open-folder-lbo")).toBeVisible();
+
+  // a path that is not a model says so, and the dialog stays open
+  await dialog.getByTestId("open-path").fill("no/such/model.json");
+  await dialog.getByTestId("open-submit").click();
+  await expect(dialog.getByTestId("open-error")).toContainText("does not exist");
+
+  await dialog.getByTestId("open-folder-budget").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".topbar .title")).toHaveText("Budget");
+  await expect(page.locator(".topbar .path")).toHaveText(/budget$/);
+  await expect(page.getByTestId("tab-table:budget")).toHaveClass(/active/);
+  await expect(page.getByTestId("tab-table:sources_and_uses")).toBeHidden();
+  await expect(page.getByTestId("explorer-table:income_statement")).toBeHidden();
+  await expect(page.getByTestId("undo")).toBeDisabled();
+
+  // the model opened before is in Recent
+  await page.getByTestId("open-model").click();
+  await dialog.getByTestId("open-recent").getByText("Project Atlas LBO").click();
+  await expect(page.locator(".topbar .title")).toHaveText("Project Atlas LBO");
+  await expect(page.getByTestId("tab-table:sources_and_uses")).toHaveClass(/active/);
+  await expect(page.getByTestId("checks-pill")).toHaveText("4 checks passing");
+});

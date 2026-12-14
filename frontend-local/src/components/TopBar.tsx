@@ -1,13 +1,16 @@
+import { useState } from "react";
 import { api, ApiError } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { AppState } from "../api/types";
 import { plural } from "../lib/format";
 import { useStore } from "../store";
 import { ExportMenu } from "./ExportMenu";
+import { OpenDialog } from "./OpenDialog";
 import { UploadButton } from "./UploadButton";
 
 export function TopBar({ state }: { state: AppState }) {
   const refresh = useRefresh();
+  const [opening, setOpening] = useState(false);
   const { setBottom, log, connected } = useStore();
   const checks = Object.values(state.checks);
   const failed = checks.filter((c) => c.state !== "passed");
@@ -31,6 +34,10 @@ export function TopBar({ state }: { state: AppState }) {
       <span className="path" title={state.path}>
         {state.path}
       </span>
+      <button className="btn small" onClick={() => setOpening(true)} title="Open another model in place of this one" data-testid="open-model">
+        Open…
+      </button>
+      {opening && <OpenDialog state={state} onClose={() => setOpening(false)} />}
       <span className="spacer" />
       <button
         className={`pill ${failed.length ? "error" : "ok"}`}
